@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildContext, compose, type ContextInput } from './context.js';
+import { briefRequest, buildContext, compose, type ContextInput } from './context.js';
 import { askCacheStatus, guessCache, type RouterAnswer } from './router.js';
-import { EMPTY_STATE, fitToUnits, quote, renderTail, renderTurn, selectTail, type BriefingEntry, type TailState, type Turn } from './tail.js';
+import { briefCue, coversCue, EMPTY_STATE, fitToUnits, quote, renderTail, renderTurn, selectBriefings, selectTail, type BriefingEntry, type TailState, type Turn } from './tail.js';
 import { localIsoOffset } from './time.js';
 import { units } from './units.js';
 
@@ -92,7 +92,7 @@ describe('anchored tail', () => {
 
 describe('fit to the planned size', () => {
   const measure = (t: Turn[], b: BriefingEntry[]) => units(renderTail(t, b, 'UTC'));
-  test('drops the oldest turns first, never below the minimum, then old briefings', () => {
+  test('drops the oldest turns first and never below the minimum; briefings are protected by default', () => {
     const ts = turns(8);
     const bs = [briefing(1), briefing(2)];
     const full = measure(ts, bs);
@@ -101,29 +101,72 @@ describe('fit to the planned size', () => {
     expect(f.turns[0].id).toBe('t002');
     expect(f.droppedTurns).toBe(1);
     expect(f.droppedBriefings).toBe(0);
-    const tight = fitToUnits(ts, bs, measure(ts.slice(-2), []), measure, 2);
+    const tight = fitToUnits(ts, bs, measure(ts.slice(-2), bs), measure, 2);
     expect(tight.turns.map((t) => t.id)).toEqual(['t007', 't008']);
-    expect(tight.briefings).toEqual([]);
+    expect(tight.briefings).toHaveLength(2);
     expect(tight.fits).toBe(true);
   });
-  test('reports when it cannot fit', () => {
-    expect(fitToUnits(turns(4), [], 1, measure, 2).fits).toBe(false);
+  test('when only briefings could be dropped, it reports not fitting instead of removing them', () => {
+    const bs = [briefing(1), briefing(2)];
+    const f = fitToUnits(turns(4), bs, 1, measure, 4);
+    expect(f.fits).toBe(false);
+    expect(f.briefings).toHaveLength(2);
+  });
+  test('briefings can be dropped on request, oldest first, keeping the protected newest', () => {
+    const bs = [briefing(1), briefing(2), briefing(3)];
+    const f = fitToUnits(turns(4), bs, measure(turns(4), [briefing(3)]), measure, 4, 1);
+    expect(f.briefings.map((b) => b.id)).toEqual(['b3']);
+    expect(f.fits).toBe(true);
+  });
+});
+
+describe('what the responder must see (the briefer assumes it)', () => {
+  const stored = [briefing(1), briefing(2), briefing(3), briefing(4), briefing(5)];
+  const fresh = briefing(9);
+  test('count mode shows the last keep stored briefings PLUS the new one: keep + 1, not keep', () => {
+    const shown = selectBriefings(stored, fresh, turns(8), { mode: 'count', keep: 3 });
+    expect(shown.map((b) => b.id)).toEqual(['b3', 'b4', 'b5', 'b9']);
+  });
+  test('with no new briefing it still shows everything the briefer was shown', () => {
+    expect(selectBriefings(stored, null, turns(8), { mode: 'count', keep: 3 }).map((b) => b.id)).toEqual(['b3', 'b4', 'b5']);
+  });
+  test('the briefer cue is the last 5 turns and the last 3 stored briefings', () => {
+    const cue = briefCue(turns(12), stored, { cueTurns: 5, keep: 3 });
+    expect(cue.turns.map((t) => t.id)).toEqual(['t008', 't009', 't010', 't011', 't012']);
+    expect(cue.briefings.map((b) => b.id)).toEqual(['b3', 'b4', 'b5']);
+  });
+  test('coversCue is true for the responder as built, false if the oldest briefing (or an old turn) is missing', () => {
+    const cue = briefCue(turns(12), stored, { cueTurns: 5, keep: 3 });
+    const shown = selectBriefings(stored, fresh, turns(12).slice(-12), { mode: 'count', keep: 3 });
+    expect(coversCue(turns(12).slice(-12), shown, cue)).toBe(true);
+    expect(coversCue(turns(12).slice(-12), shown.slice(1), cue)).toBe(false);
+    expect(coversCue(turns(12).slice(-4), shown, cue)).toBe(false);
+  });
+  test('window mode keeps everything since the window start, and never fewer than keep', () => {
+    const many = Array.from({ length: 8 }, (_, i) => briefing(i + 1));
+    const shown = selectBriefings(many, null, turns(12).slice(-6), { mode: 'window', keep: 3 });
+    expect(shown.map((b) => b.id)).toEqual(['b6', 'b7', 'b8']); // window starts at t007 (b6's time or later); the last 3 are always kept
+    const wide = selectBriefings(many, null, turns(12), { mode: 'window', keep: 3 });
+    expect(wide.length).toBeGreaterThanOrEqual(3);
   });
 });
 
 const answer = (a: Partial<RouterAnswer>): RouterAnswer => ({ cache: 'live', ...a });
+const RETENTION = { mode: 'count', keep: 3 } as const;
 function input(over: Partial<ContextInput> = {}): ContextInput {
   return {
     systemUnits: 100,
     toolsUnits: 50,
     prompt: '<message from="David">hello</message>',
-    turns: turns(8),
-    briefings: [briefing(3)],
-    latestBriefing: 'Ginny: pathology check due [[Notes/Ginny]]',
-    state: { anchorId: 't001', count: 6, lastCallAt: new Date(T0).toISOString() },
-    n: 4,
+    turns: turns(14),
+    briefings: [briefing(10), briefing(11), briefing(12)],
+    newBriefing: { id: 'bnew', ts: new Date(T0 + 15 * 60_000).toISOString(), text: 'Ginny: pathology check due [[Notes/Ginny]]' },
+    retention: RETENTION,
+    state: { anchorId: 't001', count: 8, lastCallAt: new Date(T0).toISOString() },
+    n: 12,
+    cueTurns: 5,
     tz: 'America/Chicago',
-    now: new Date(T0 + 10 * 60_000),
+    now: new Date(T0 + 16 * 60_000),
     ask: async () => answer({ cache: 'live', advice: 'ok' }),
     fallbackTtlMs: 180_000,
     ...over,
@@ -131,32 +174,49 @@ function input(over: Partial<ContextInput> = {}): ContextInput {
 }
 
 describe('buildContext', () => {
-  test('warm and ok: keeps growing from the anchor; the text is briefing, recent turns, then the message', async () => {
+  test('warm and ok: keeps growing from the anchor; the new briefing is the last entry before the message, not a leading block', async () => {
     const r = await buildContext(input());
-    expect(r.decision).toMatchObject({ mode: 'grow', cache: 'live', cacheSource: 'router', advice: 'ok', tailTurns: 8, fits: true });
-    expect(r.text.startsWith('<briefing>\nGinny')).toBe(true);
-    expect(r.text.indexOf('<recent-turns>')).toBeGreaterThan(r.text.indexOf('</briefing>'));
+    expect(r.decision).toMatchObject({ mode: 'grow', cache: 'live', cacheSource: 'router', advice: 'ok', tailTurns: 14, briefingsShown: 4, coversCue: true, fits: true });
+    expect(r.text.startsWith('<recent-turns>\n')).toBe(true);
+    const newestAt = r.text.indexOf('pathology check due');
+    expect(newestAt).toBeGreaterThan(r.text.indexOf('message number 14'));
+    expect(newestAt).toBeLessThan(r.text.indexOf('<message from="David">'));
     expect(r.text.endsWith('<message from="David">hello</message>')).toBe(true);
-    expect(r.state).toEqual({ anchorId: 't001', count: 8, lastCallAt: new Date(T0 + 10 * 60_000).toISOString() });
+    expect(r.state).toEqual({ anchorId: 't001', count: 14, lastCallAt: new Date(T0 + 16 * 60_000).toISOString() });
   });
 
-  test('cold: resets to the last N', async () => {
+  test('the responder shows the last 3 stored briefings plus the new one: 4', async () => {
+    const r = await buildContext(input());
+    expect((r.text.match(/Briefing subagent:/g) ?? []).length).toBe(4);
+  });
+
+  test('cold: resets to the last N, which still covers the briefer cue', async () => {
     const r = await buildContext(input({ ask: async () => answer({ cache: 'expired' }) }));
-    expect(r.decision).toMatchObject({ mode: 'reset', resetReason: 'cold', cache: 'expired', tailTurns: 4 });
-    expect(r.state.anchorId).toBe('t005');
+    expect(r.decision).toMatchObject({ mode: 'reset', resetReason: 'cold', cache: 'expired', tailTurns: 12, coversCue: true });
+    expect(r.state.anchorId).toBe('t003');
   });
 
-  test('warm but over the size limit: cut the oldest turns to fit maxUnits, and the anchor moves with them', async () => {
+  test('over the size limit: cuts the oldest turns to fit, never below the briefer cue, never a briefing', async () => {
     const full = await buildContext(input());
-    const limit = full.decision.units - 20;
-    const r = await buildContext(input({ ask: async () => answer({ cache: 'live', advice: 'cut', reason: 'over-cliff', maxUnits: limit }) }));
+    const r = await buildContext(input({ ask: async () => answer({ cache: 'live', advice: 'cut', reason: 'over-cliff', maxUnits: full.decision.units - 60 }) }));
     expect(r.decision.advice).toBe('cut');
-    expect(r.decision.adviceReason).toBe('over-cliff');
     expect(r.decision.droppedTurns).toBeGreaterThan(0);
-    expect(r.decision.units).toBeLessThanOrEqual(limit);
-    expect(r.decision.fits).toBe(true);
+    expect(r.decision.droppedBriefings).toBe(0);
+    expect(r.decision.briefingsShown).toBe(4);
+    expect(r.decision.coversCue).toBe(true);
+    expect(r.decision.tailTurns).toBeGreaterThanOrEqual(5);
     expect(r.state.anchorId).not.toBe('t001');
-    expect(r.text.includes('message number 1\n')).toBe(false);
+  });
+
+  test('a cut that cannot fit without breaking the cue says so and keeps the cue', async () => {
+    const r = await buildContext(input({ ask: async () => answer({ cache: 'live', advice: 'cut', maxUnits: 10 }) }));
+    expect(r.decision.fits).toBe(false);
+    expect(r.decision.tailTurns).toBe(5);
+    expect(r.decision.coversCue).toBe(true);
+  });
+
+  test('a tail smaller than the briefer cue is a configuration error', async () => {
+    await expect(buildContext(input({ n: 4, cueTurns: 5 }))).rejects.toThrow(/cue/);
   });
 
   test('the router cannot answer: a time guess decides, and it says so', async () => {
@@ -174,17 +234,62 @@ describe('buildContext', () => {
     expect(asked).toBe(r.decision.units);
   });
 
-  test('no briefing and no history: just the message; identical inputs give identical bytes', async () => {
-    const bare = input({ turns: [], briefings: [], latestBriefing: '', state: EMPTY_STATE });
+  test('no history and no briefing: just the message; identical inputs give identical bytes', async () => {
+    const bare = input({ turns: [], briefings: [], newBriefing: null, state: EMPTY_STATE });
     const a = await buildContext(bare);
     expect(a.text).toBe(bare.prompt);
     expect(a.decision.mode).toBe('empty');
     expect((await buildContext(input())).text).toBe((await buildContext(input())).text);
   });
 
-  test('compose omits empty parts', () => {
-    expect(compose('', '', 'p')).toBe('p');
-    expect(compose('b', '', 'p')).toBe('<briefing>\nb\n</briefing>\np');
+  test('compose omits an empty tail', () => {
+    expect(compose('', 'p')).toBe('p');
+    expect(compose('t', 'p')).toBe('<recent-turns>\nt\n</recent-turns>\np');
+  });
+});
+
+describe('what the briefer is handed', () => {
+  test('the last 5 turns and last 3 briefings interleaved, then the new message', () => {
+    const r = briefRequest({ turns: turns(12), briefings: [briefing(8), briefing(9), briefing(10), briefing(11)], newMessage: '> new message', cueTurns: 5, keep: 3, tz: 'UTC' });
+    expect(r.briefings).toBe('');
+    const heads = r.turns.split('\n\n').map((b) => b.split('\n')[0]);
+    expect(heads.filter((h) => h.includes('Briefing subagent')).length).toBe(3);
+    expect(heads.filter((h) => !h.includes('Briefing subagent') && h.startsWith('> [')).length).toBe(5);
+    expect(r.turns.endsWith('> new message')).toBe(true);
+    expect(r.turns.includes('message number 7\n')).toBe(false);
+  });
+});
+
+describe('prompt-cache reuse between consecutive turns', () => {
+  // Simulates a conversation: each turn the user and the agent add a turn, and the briefer adds a briefing before the user's turn
+  // is answered. Measures how much of the previous request's text the next one starts with.
+  async function simulate(mode: 'count' | 'window', exchanges: number) {
+    const all: Turn[] = [];
+    const stored: BriefingEntry[] = [];
+    let state: TailState = EMPTY_STATE;
+    let prev = '';
+    const shared: number[] = [];
+    for (let e = 1; e <= exchanges; e++) {
+      const fresh: BriefingEntry = { id: `b${e}`, ts: new Date(T0 + e * 120_000 + 30_000).toISOString(), text: `briefing ${e}` };
+      const r = await buildContext(input({ turns: all, briefings: stored, newBriefing: fresh, retention: { mode, keep: 3 }, state, now: new Date(T0 + e * 120_000 + 60_000), ask: async () => answer({}), prompt: `<message>user ${e}</message>` }));
+      let k = 0;
+      while (k < prev.length && k < r.text.length && prev[k] === r.text[k]) k++;
+      if (e > 1) shared.push(prev.length ? k / prev.length : 0);
+      prev = r.text;
+      state = r.state;
+      stored.push(fresh);
+      all.push(turn(e * 2 - 1, { ts: new Date(T0 + e * 120_000).toISOString(), sender: 'David', text: `user ${e}` }), turn(e * 2, { ts: new Date(T0 + e * 120_000 + 90_000).toISOString(), sender: 'Lumen', text: `reply ${e}` }));
+    }
+    return shared;
+  }
+
+  test('with the window kept byte-stable, a growing window reuses its whole previous request; the count rule loses the part after the oldest briefing', async () => {
+    const win = await simulate('window', 9);
+    const cnt = await simulate('count', 9);
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    // Not a pass/fail on exact numbers: the point is the ordering, which is what the choice between the modes costs.
+    expect(mean(win)).toBeGreaterThanOrEqual(mean(cnt));
+    expect(Math.min(...win)).toBeGreaterThan(0);
   });
 });
 

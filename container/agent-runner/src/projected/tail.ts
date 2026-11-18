@@ -89,8 +89,10 @@ export interface Fit {
 }
 
 /**
- * Cut until `measure(turns, briefings)` is within `maxUnits`: oldest turns first (never below `minTurns`), then the oldest
- * briefing history entries. The latest briefing (a separate block) and the new message are never touched here.
+ * Cut until `measure(turns, briefings)` is within `maxUnits`: oldest turns first, never below `minTurns`. Briefings are
+ * protected: the briefer was told not to repeat what the responder is shown, so dropping one silently removes information
+ * from the conversation. `protectedBriefings` is how many of the newest briefings may never be dropped (default: all of them);
+ * lower it only to deliberately trade that guarantee for size. When it cannot fit, `fits` is false and the caller decides.
  */
 export function fitToUnits(
   turns: Turn[],
@@ -98,6 +100,7 @@ export function fitToUnits(
   maxUnits: number,
   measure: (turns: Turn[], briefings: BriefingEntry[]) => number,
   minTurns = 2,
+  protectedBriefings = Infinity,
 ): Fit {
   let t = [...turns].sort(byTime);
   let b = [...briefings].sort(byTime);
@@ -109,10 +112,52 @@ export function fitToUnits(
     droppedTurns++;
     u = measure(t, b);
   }
-  while (u > maxUnits && b.length > 0) {
+  while (u > maxUnits && b.length > protectedBriefings) {
     b = b.slice(1);
     droppedBriefings++;
     u = measure(t, b);
   }
   return { turns: t, briefings: b, units: u, fits: u <= maxUnits, droppedTurns, droppedBriefings };
+}
+
+export type BriefingRetention =
+  /** The last `keep` briefings before this turn, plus the new one. Simple; the oldest drops out as the newest arrives. */
+  | { mode: 'count'; keep: number }
+  /** Everything produced since the window's first turn (it only grows between resets, so the prefix stays byte-stable),
+   *  and never fewer than `keep` before the new one. */
+  | { mode: 'window'; keep: number };
+
+/**
+ * The briefings the responder is shown. Invariant (David, 2026-11-18): the briefer was shown the last `keep` stored briefings
+ * and does not repeat them, so the responder must see all of those PLUS the new briefing. `stored` is oldest first and does not
+ * include the new one; `fresh` is this turn's (null if the briefer produced nothing usable).
+ */
+export function selectBriefings(stored: BriefingEntry[], fresh: BriefingEntry | null, turns: Turn[], r: BriefingRetention): BriefingEntry[] {
+  const sorted = [...stored].sort(byTime);
+  const lastKeep = r.keep > 0 ? sorted.slice(-r.keep) : [];
+  let shown = lastKeep;
+  if (r.mode === 'window' && turns.length > 0) {
+    const since = [...turns].sort(byTime)[0].ts;
+    const inWindow = sorted.filter((b) => b.ts >= since);
+    shown = [...new Map([...inWindow, ...lastKeep].map((b) => [b.id, b])).values()].sort(byTime);
+  }
+  return fresh ? [...shown, fresh] : shown;
+}
+
+/**
+ * What the briefer is handed as its cue: the last `cueTurns` turns and the last `keep` stored briefings, interleaved by time.
+ * Everything in it is also shown to the responder (see selectBriefings and the responder's tail size), by construction.
+ */
+export function briefCue(allTurns: Turn[], stored: BriefingEntry[], o: { cueTurns: number; keep: number }): { turns: Turn[]; briefings: BriefingEntry[] } {
+  return {
+    turns: [...allTurns].sort(byTime).slice(-o.cueTurns),
+    briefings: o.keep > 0 ? [...stored].sort(byTime).slice(-o.keep) : [],
+  };
+}
+
+/** True when the responder's turns and briefings cover everything in the briefer's cue. */
+export function coversCue(shownTurns: Turn[], shownBriefings: BriefingEntry[], cue: { turns: Turn[]; briefings: BriefingEntry[] }): boolean {
+  const t = new Set(shownTurns.map((x) => x.id));
+  const b = new Set(shownBriefings.map((x) => x.id));
+  return cue.turns.every((x) => t.has(x.id)) && cue.briefings.every((x) => b.has(x.id));
 }
