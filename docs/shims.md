@@ -1,0 +1,70 @@
+# Shims (Hive)
+
+A shim wraps a CLI, an API, a script or an MCP server in a validated, self-describing tool, and an agent group gets only
+the shims granted to it. Module: `src/modules/host-shim/`. Container side: `container/agent-runner/src/mcp-tools/shims.ts`.
+
+```
+what a group may run  =  grants (central DB, ncl shims)  ∩  ceiling (operator file)  ∩  pool (scripts on the host)
+```
+
+Presence in the pool grants nothing, and renaming a file is not a grant. Grants are rows, changed only by `ncl shims
+grant|revoke`; they appear in `ncl shims list` with their effective state and the reason one is inactive.
+
+## Layout (all outside every container mount)
+
+```
+<shims root>/pool/<server>/<name>[.ext]     executable script; id <server>/<name>; the agent sees the tool <server>_<name>
+<shims root>/ceiling.json                   optional, operator-owned: {"shims": ["notes/read", ...]}; absent = no ceiling
+<shims root>/state/<group folder>/          per-group scratch: HOME, caches, TMPDIR (created on demand)
+<shims root>/state/_help-cache/             cached self-descriptions (see "Determinism")
+```
+
+`<shims root>` is `$NANOCLAW_SHIMS_DIR`, default `./shims`. Server and name match `^[a-z0-9][a-z0-9_-]{0,31}$`; the tool
+name is at most 48 characters; two ids that map to one tool name (`a/b_c`, `a_b/c`) keep the first and drop the second. Files starting `.` or `_`, and
+files that are not executable, are helpers, not shims. A symlink that leaves the pool is rejected. An unreadable
+`ceiling.json` fails closed (nothing is allowed).
+
+## Writing a shim, in any language
+
+The shebang decides. Examples that work: `#!/bin/sh`, `#!/usr/bin/env python3`, `#!/usr/bin/env node`,
+`#!/usr/bin/env -S pnpm exec tsx`, `#!/usr/bin/env bun`.
+
+1. `--help` prints JSON and exits 0: `{"description": "Use when ...", "inputSchema": {"type": "object", ...}, "timeoutMs": 60000}`.
+   The description is the model's only cue for when to use the tool: one line, starting "Use when". `timeoutMs`
+   is optional (default 30 s, at most 600 s). Without a usable `--help` the tool still works with a generic `{args: []}` schema.
+2. A call passes **one** argv element, the whole arguments object as JSON (`'{"city":"Chicago"}'`), and the same JSON on stdin.
+3. Print the result on stdout, diagnostics on stderr. A non-zero exit is reported to the agent as a failure with the stderr tail.
+4. Never inline secrets. Anything that reaches an outside service with a credential goes through the credential gateway.
+
+What a script gets: its own environment only, never the host's. `PATH` is `$NANOCLAW_SHIM_PATH` when set (pin the
+toolchain there) else the host's `PATH`; `HOME`, `XDG_CACHE_HOME` and `TMPDIR` point into its state directory, so `pnpm`,
+`bun` and `pip` can write caches; `NANOCLAW_AGENT_GROUP_ID`, `NANOCLAW_SHIM_STATE_DIR`, and the grant's `env` (set with
+`ncl shims grant --env '{"NAME":"value"}'`; names are UPPER_SNAKE and may not be `PATH`, `HOME` or `NANOCLAW_*`). No shell is
+used. Each call runs in its own process group, killed whole on timeout. Output is capped at 1 MiB, arguments at 100 KB.
+TypeScript shims need a package tree (the pool is a pnpm workspace with a committed lockfile, installed with
+`pnpm install --frozen-lockfile`, as the supply-chain rules require).
+
+## Determinism (prompt-cache stability)
+
+The tool list is part of the model's prompt prefix. Reordering it, or rewording a description, breaks the provider's prompt
+cache. So:
+- the manifest and the registered tools are sorted by tool name (UTF-16 code-unit order);
+- schemas are canonicalised (keys sorted recursively) and descriptions collapsed to one line;
+- a script's `--help` runs once per (script bytes, grant env) and the result is cached, so what the model sees is a function of
+  the script's content, not of how the script behaved on a given start;
+- the manifest carries a hash of its tools, logged at every spawn (`shim manifest written`), so an unexpected change is visible.
+
+## Security properties
+
+- The grant is checked **at call time** against the live grants, ceiling and pool, not against the manifest the container
+  started with: a revoked shim stops working at once, even in a container that still lists it. The tool list updates on the next start.
+- `ncl shims` is not in any container's CLI scope; `grant` and `revoke` need an admin approval when requested by an agent
+  with global scope. `shim_exec` does not use the `ncl` dispatcher, so shims work with `cli_scope: disabled`.
+- A manifest that cannot be built means no shims (never a stale list).
+- Logs record shim id, group, outcome and exit code, never arguments or output.
+
+## Seam added to core
+
+`src/spawn-prepare.ts` (`registerSpawnPrepare`) runs registered host-side functions just before a container starts; one line in
+`spawnContainer`. Generic and offered upstream. Everything else is additive: a module, a module migration (`shim_grants`),
+a delivery action (`shim_exec`), a resource (`shims`), and one import line in the container's tool barrel.

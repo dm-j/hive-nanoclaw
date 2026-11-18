@@ -1,0 +1,109 @@
+/**
+ * The shim pool: executable scripts, one per tool, in any language (the shebang decides).
+ *
+ *   <shims root>/pool/<server>/<name>[.ext]      the script; id `<server>/<name>`, agent tool `<server>_<name>`
+ *   <shims root>/ceiling.json                    optional, operator-owned: which pool shims may be granted at all
+ *   <shims root>/state/<group folder>/           per-group scratch (HOME, caches, logs)
+ *
+ * Presence in the pool never grants anything. Grants live in the central DB (`shim_grants`) and the effective set is
+ * grants ∩ ceiling ∩ pool (effective.ts). Files the agent can see are never involved: the root is outside every mount.
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const SHIM_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}\/[a-z0-9][a-z0-9_-]{0,31}$/;
+export const MAX_TOOL_NAME = 48;
+
+export function shimsRoot(): string {
+  return path.resolve(process.env.NANOCLAW_SHIMS_DIR ?? path.join(process.cwd(), 'shims'));
+}
+
+export const toolNameFor = (shimId: string): string => shimId.replace('/', '_');
+
+export interface PoolEntry {
+  id: string;
+  abs: string;
+  sha256: string;
+}
+
+export interface Pool {
+  entries: Map<string, PoolEntry>;
+  /** Things in the pool that look like shims but were rejected, for `ncl shims list` and verification. */
+  problems: string[];
+}
+
+/** Every executable `<server>/<name>[.ext]` under pool/, in a stable order. Symlinks that leave the pool are rejected. */
+export function discoverPool(root: string = shimsRoot()): Pool {
+  const poolDir = path.join(root, 'pool');
+  const entries = new Map<string, PoolEntry>();
+  const problems: string[] = [];
+  let realPool: string;
+  try {
+    realPool = fs.realpathSync(poolDir);
+  } catch {
+    return { entries, problems };
+  }
+  const seen = new Map<string, string[]>();
+  for (const server of fs.readdirSync(realPool).sort()) {
+    if (server.startsWith('.') || server.startsWith('_')) continue;
+    const dir = path.join(realPool, server);
+    if (!fs.statSync(dir).isDirectory()) continue;
+    for (const file of fs.readdirSync(dir).sort()) {
+      if (file.startsWith('.') || file.startsWith('_')) continue;
+      const lexical = path.join(dir, file);
+      let real: string;
+      try {
+        real = fs.realpathSync(lexical);
+      } catch {
+        problems.push(`${server}/${file}: unreadable`);
+        continue;
+      }
+      if (!real.startsWith(realPool + path.sep)) {
+        problems.push(`${server}/${file}: resolves outside the pool`);
+        continue;
+      }
+      const st = fs.statSync(real);
+      if (!st.isFile()) continue;
+      try {
+        fs.accessSync(real, fs.constants.X_OK);
+      } catch {
+        continue; // helper files are not shims
+      }
+      const id = `${server}/${path.parse(file).name}`;
+      if (!SHIM_ID_RE.test(id) || toolNameFor(id).length > MAX_TOOL_NAME) {
+        problems.push(`${server}/${file}: "${id}" is not a valid shim id`);
+        continue;
+      }
+      seen.set(id, [...(seen.get(id) ?? []), file]);
+      entries.set(id, { id, abs: real, sha256: crypto.createHash('sha256').update(fs.readFileSync(real)).digest('hex') });
+    }
+  }
+  for (const [id, files] of seen) {
+    if (files.length > 1) {
+      entries.delete(id);
+      problems.push(`${id}: ambiguous, defined by ${files.join(' and ')}`);
+    }
+  }
+  return { entries, problems };
+}
+
+export interface Ceiling {
+  /** null = no ceiling file: every pool shim may be granted (single-user installs). */
+  ids: Set<string> | null;
+  /** A ceiling file that cannot be read fails closed: nothing is allowed. */
+  error?: string;
+}
+
+export function loadCeiling(root: string = shimsRoot()): Ceiling {
+  const file = path.join(root, 'ceiling.json');
+  if (!fs.existsSync(file)) return { ids: null };
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { shims?: unknown };
+    if (!Array.isArray(raw.shims) || !raw.shims.every((s) => typeof s === 'string' && SHIM_ID_RE.test(s)))
+      throw new Error('"shims" must be an array of shim ids');
+    return { ids: new Set(raw.shims as string[]) };
+  } catch (e) {
+    return { ids: new Set(), error: `ceiling.json: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}

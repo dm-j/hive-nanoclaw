@@ -25,6 +25,7 @@ import {
   TIMEZONE,
 } from './config.js';
 import { CONTAINER_PLUGINS_DIR, materializeContainerJson } from './container-config.js';
+import { runSpawnPrepare } from './spawn-prepare.js';
 import { getAllContainerConfigs, getContainerConfig } from './db/container-configs.js';
 import { updateContainerConfigScalars } from './db/container-configs.js';
 import { CONTAINER_RUNTIME_BIN } from './container-runtime.js';
@@ -462,6 +463,7 @@ async function spawnContainer(session: Session): Promise<void> {
     await writeDestinations(agentGroup.id, session.id);
   }
   await writeSessionRouting(agentGroup.id, session.id);
+  await runSpawnPrepare({ agentGroup, session }); // modules' host-side work before the container starts (src/spawn-prepare.ts)
   const mailboxKey = { agentGroupId: agentGroup.id, sessionId: session.id };
   const mailbox = getAgentMailbox();
   writeSessionContext(agentGroup.id, session.id, await mailbox.runnerContext(mailboxKey));
