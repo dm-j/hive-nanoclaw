@@ -1,0 +1,54 @@
+# Hive footprint on upstream NanoClaw
+
+What the `hive` branch changes relative to upstream, so an upstream merge is a checklist and not an archaeology project.
+**Update this file in the same commit as any change to an upstream file.** The `hive-sync-upstream` skill (in hive-infra,
+`.claude/skills/`) reads it: a conflict in a file that is not listed here means stop and report.
+
+Base of the first Hive release (`hive-v0.1.0`): upstream `main` at `341b9927` (2026-11-18). Upstream release tags exist
+(`v2026.11.0-rc.1` is the newest at the time of writing); prefer merging a tag to merging `main`.
+
+## Modified upstream files (15)
+
+Every edit is additive: with the Hive modules unused, behaviour is unchanged.
+
+| File | Change | Why |
+|---|---|---|
+| `container/agent-runner/src/poll-loop.ts` | 2 lines: `messages: keep` on the initial `query()` input; `query.noteMessages?.(keep)` before a follow-up `push()` | projected sessions need the structured rows behind a prompt |
+| `container/agent-runner/src/providers/types.ts` | optional `QueryInput.messages`, `AgentQuery.noteMessages` | same |
+| `container/agent-runner/src/db/messages-out.ts` | `onMessageOut(observer)`, called after a row is queued; an observer that throws is ignored | record the agent's replies as turns |
+| `container/agent-runner/src/mcp-tools/server.ts` | `listRegisteredTools()` export | the Pi provider runs registered tools in-process |
+| `container/agent-runner/src/mcp-tools/index.ts` | one import line (shims) | barrel |
+| `container/agent-runner/src/providers/index.ts` | one import line (pi) | barrel |
+| `container/agent-runner/src/provider-contracts/index.ts` | one import line | barrel |
+| `container/agent-runner/package.json`, `bun.lock` | `@earendil-works/pi-coding-agent` pinned exactly | Pi provider |
+| `src/container-runner.ts` | `NANOCLAW_CONTAINER_USER` override of the container user (rootless Docker); the spawn-prepare hook call | rootless uid mapping; shim manifest and projected config written before spawn |
+| `src/modules/index.ts` | 3 import lines (host-shim, briefing, projected) | barrel |
+| `src/providers/index.ts` | one import line (pi) | barrel |
+| `src/gateway-providers/installed.ts` | `import './onecli.js';` | the OneCLI overlay (`add-onecli` payload) |
+| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk` pinned exactly | the OneCLI overlay |
+
+Barrel files and lockfiles are the usual merge conflicts: keep both sides' lines, then regenerate lockfiles with a frozen
+install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile` in `container/agent-runner`).
+
+## Added (new files, no merge risk unless upstream adds the same path)
+
+* `src/modules/host-shim/` (shims and grants, `ncl shims`), `src/modules/briefing/`, `src/modules/projected/` (`ncl projected`)
+* `src/spawn-prepare.ts` (spawn-time file contribution hook)
+* `src/providers/pi.ts` (host side of the Pi provider) and its `debug-tap`
+* `src/gateway-providers/onecli*.ts`, `container/skills/onecli-gateway/` (the OneCLI overlay, copied from `add-onecli/payload`)
+* `container/agent-runner/src/projected/` (assembler, briefing client, config, contract text)
+* `container/agent-runner/src/providers/pi*.ts`, `debug-tap.ts`, `pi-ncl.ts`
+* `container/agent-runner/src/mcp-tools/shims.ts`
+* `docs/hive-footprint.md`, `docs/shims.md`
+
+## Channel overlays
+
+None yet. When one is added it appears in `hive-infra/docs/channels.md` (upstream SHA, package version, hostnames, token keys)
+and its barrel line is listed above under `src/channels/index.ts`.
+
+## Check it is still true
+
+```sh
+B=$(git merge-base upstream/main hive)
+git diff --diff-filter=M --stat $B hive      # must list exactly the files above
+```
