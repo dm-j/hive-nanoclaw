@@ -68,6 +68,17 @@ async function collect(q: ReturnType<ReturnType<typeof createProvider>['query']>
 describe('pi provider', () => {
   const env = () => ({ NANOCLAW_PI_BASE_URL: baseUrl, NANOCLAW_SESSION_ID: 'sess-1', NANOCLAW_AGENT_GROUP_ID: 'grp-1' });
 
+  test('sends the composed project document first in the system prompt', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-cwd-'));
+    fs.writeFileSync(path.join(dir, 'CLAUDE.md'), '# Persona\nPERSONA-MARK\n');
+    seen.length = 0;
+    script.push({ text: 'ok' });
+    await collect(createProvider('pi', { model: 'role/test', env: env() }).query({ prompt: 'hi', cwd: dir, systemContext: { instructions: 'RUNTIME-CTX' } }), 1);
+    const sys = JSON.stringify(seen[0].body.system);
+    expect(sys).toContain('PERSONA-MARK');
+    expect(sys.indexOf('PERSONA-MARK')).toBeLessThan(sys.indexOf('RUNTIME-CTX'));
+  });
+
   test('endpoint comes from the environment, with identity headers; no endpoint is an error', () => {
     expect(piEndpointFromEnv(env()).headers).toEqual({ 'x-session-id': 'sess-1', 'x-agent-group': 'grp-1' });
     expect(() => piEndpointFromEnv({})).toThrow(/NANOCLAW_PI_BASE_URL/);

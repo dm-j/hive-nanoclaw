@@ -99,6 +99,25 @@ interface OpenPi {
   dispose(): void;
 }
 
+const PROJECT_DOC = 'CLAUDE.md';
+const PROJECT_DOC_MAX_BYTES = 200_000;
+
+/** The group's composed project document, or '' when there is none (a missing file is normal, an oversized one is refused). */
+export function readProjectDocument(cwd: string): string {
+  const file = path.join(cwd, PROJECT_DOC);
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return '';
+    if (st.size > PROJECT_DOC_MAX_BYTES) {
+      console.error(`[pi] ${file} is ${st.size} bytes, over the ${PROJECT_DOC_MAX_BYTES} limit; not sent`);
+      return '';
+    }
+    return fs.readFileSync(file, 'utf-8').trim();
+  } catch {
+    return '';
+  }
+}
+
 const STATE_KEY = 'projected:v1';
 
 export class PiProvider implements AgentProvider {
@@ -176,7 +195,11 @@ export class PiProvider implements AgentProvider {
         const endpoint = piEndpointFromEnv(options.env ?? process.env);
         const modelId = options.model;
         if (!modelId) throw new Error('pi provider: no model configured');
-        const system = [input.systemContext?.instructions ?? '', projected ? PROJECTED_CONTRACT : ''].filter(Boolean).join('\n\n');
+        // Claude Code loads the group's composed project document (persona first, then the runtime contract) from its working
+        // directory on its own; Pi has no such feature, so the provider puts the same document first in the system prompt.
+        const system = [readProjectDocument(input.cwd), input.systemContext?.instructions ?? '', projected ? PROJECTED_CONTRACT : '']
+          .filter(Boolean)
+          .join('\n\n');
         const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-agent-'));
         const tap = createInferenceTap((options.env ?? process.env).NANOCLAW_DEBUG_INFERENCE_DIR, `pi:${modelId}`);
         let open: OpenPi | null = null;
