@@ -30,6 +30,7 @@ import { routerAsk } from '../projected/context.js';
 import { ProjectedSession, type Persisted, type SessionDeps } from '../projected/session.js';
 import { units as unitsOf } from '../projected/units.js';
 import { createInferenceTap } from './debug-tap.js';
+import { nclPiTool } from './pi-ncl.js';
 import type { MemorySessionHookRegistration } from '../memory/session-hook.js';
 import { registerProvider } from './provider-registry.js';
 import type { AgentProvider, AgentQuery, ProviderEvent, ProviderOptions, QueryInput } from './types.js';
@@ -68,7 +69,7 @@ function toPiContent(result: { content?: unknown; isError?: boolean }): { text: 
 
 /** The registered NanoClaw tools as Pi custom tools. The JSON Schema goes to the model unchanged. */
 export function registeredToolsForPi(): unknown[] {
-  return listRegisteredTools().map((def) => ({
+  const tools: unknown[] = listRegisteredTools().map((def) => ({
     name: def.tool.name,
     label: def.tool.name,
     description: def.tool.description ?? '',
@@ -81,6 +82,9 @@ export function registeredToolsForPi(): unknown[] {
       return { content: [{ type: 'text', text: r.text }], details: {} };
     },
   }));
+  // `ncl` is a command-line tool for other providers; Pi has no shell, so it is offered as a tool (see pi-ncl.ts).
+  tools.push(nclPiTool());
+  return tools;
 }
 
 function assistantText(message: { role?: string; content?: unknown } | undefined): string {
