@@ -25,6 +25,7 @@ import { findByRouting } from '../destinations.js';
 import { listRegisteredTools } from '../mcp-tools/server.js';
 import { requestBriefing } from '../projected/brief-client.js';
 import { loadProjectedConfig } from '../projected/config.js';
+import { PROJECTED_CONTRACT } from '../projected/contract.js';
 import { routerAsk } from '../projected/context.js';
 import { ProjectedSession, type Persisted, type SessionDeps } from '../projected/session.js';
 import { units as unitsOf } from '../projected/units.js';
@@ -175,7 +176,7 @@ export class PiProvider implements AgentProvider {
         const endpoint = piEndpointFromEnv(options.env ?? process.env);
         const modelId = options.model;
         if (!modelId) throw new Error('pi provider: no model configured');
-        const system = input.systemContext?.instructions ?? '';
+        const system = [input.systemContext?.instructions ?? '', projected ? PROJECTED_CONTRACT : ''].filter(Boolean).join('\n\n');
         const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-agent-'));
         const tap = createInferenceTap((options.env ?? process.env).NANOCLAW_DEBUG_INFERENCE_DIR, `pi:${modelId}`);
         let open: OpenPi | null = null;

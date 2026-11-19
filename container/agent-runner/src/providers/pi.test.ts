@@ -94,6 +94,7 @@ describe('pi provider', () => {
     expect(seen[0].headers['x-session-id']).toBe('sess-1');
     expect(seen[0].headers['x-agent-group']).toBe('grp-1');
     expect(JSON.stringify(seen[0].body.system)).toContain('You are a test agent.');
+    expect(JSON.stringify(seen[0].body.system)).not.toContain('Projected session contract'); // only projected groups get it
     const names = (seen[0].body.tools ?? []).map((t: { name: string }) => t.name);
     expect(names).toContain('pi_test_echo');
     for (const builtin of ['bash', 'read', 'edit', 'write']) expect(names).not.toContain(builtin);
@@ -197,5 +198,6 @@ describe('pi provider', () => {
     expect(t2.indexOf('BRIEFING-ONE')).toBeLessThan(t2.indexOf('ANSWER-ONE'));
     expect(t2.indexOf('ANSWER-ONE')).toBeLessThan(t2.indexOf('QUESTION-TWO'));
     expect(JSON.stringify(seen[1].body.system)).toContain('SYS');
+    expect(JSON.stringify(seen[1].body.system)).toContain('Projected session contract');
   });
 });
