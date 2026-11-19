@@ -14,12 +14,13 @@ describe('pi host config', () => {
 
   it('passes identity and the configured endpoint', async () => {
     const r = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_PI_BASE_URL: 'http://router:3000' }));
-    expect(r.env).toMatchObject({ NANOCLAW_SESSION_ID: 'sess-42', NANOCLAW_AGENT_GROUP_ID: 'grp-7', NANOCLAW_PI_BASE_URL: 'http://router:3000' });
+    expect(r.env).toMatchObject({ NANOCLAW_SESSION_ID: 'sess-42', NANOCLAW_AGENT_GROUP_ID: 'grp-7', NANOCLAW_PI_BASE_URL: 'http://router:3000', NO_PROXY: 'router', no_proxy: 'router' });
   });
 
   it('passes no endpoint when none is configured', async () => {
     const r = await getProviderContainerConfig('pi')!(ctx({}));
     expect(r.env?.NANOCLAW_PI_BASE_URL).toBeUndefined();
+    expect(r.env?.NO_PROXY).toBeUndefined();
     expect(r.env?.NANOCLAW_SESSION_ID).toBe('sess-42');
   });
 

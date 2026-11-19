@@ -31,6 +31,15 @@ registerProviderContainerConfig('pi', (ctx) => {
     const value = ctx.hostEnv[key]?.trim() || fromFile[key]?.trim();
     if (value) env[key] = value;
   }
+  // The router is reached directly, not through the credential gateway's HTTP proxy (which the container is told to use for
+  // everything else): the gateway sits on another network and would have to resolve the router's name itself.
+  if (env.NANOCLAW_PI_BASE_URL) {
+    try {
+      env.NO_PROXY = env.no_proxy = new URL(env.NANOCLAW_PI_BASE_URL).hostname;
+    } catch {
+      /* an unparsable URL is reported by the provider when it is used */
+    }
+  }
   const debug = ctx.hostEnv.NANOCLAW_DEBUG_INFERENCE?.trim() || fromFile.NANOCLAW_DEBUG_INFERENCE?.trim();
   if (debug === '1') {
     env.NANOCLAW_DEBUG_INFERENCE_DIR = DEBUG_INFERENCE_DIR;
