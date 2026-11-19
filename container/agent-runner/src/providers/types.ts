@@ -1,3 +1,4 @@
+import type { MessageInRow } from '../db/messages-in.js';
 import type { MemorySessionHookRegistration } from '../memory/session-hook.js';
 
 /**
@@ -99,6 +100,12 @@ export interface QueryInput {
   prompt: string;
 
   /**
+   * The structured rows behind `prompt`. A provider that assembles its own context each turn (the Pi provider's projected
+   * sessions) needs sender and timestamp, which the formatted prompt does not carry in usable form. Others ignore it.
+   */
+  messages?: MessageInRow[];
+
+  /**
    * Opaque continuation token from a previous query. The provider decides
    * what this means (session ID, thread ID, nothing at all).
    */
@@ -142,6 +149,9 @@ export type McpServerConfig =
 export interface AgentQuery {
   /** Push a follow-up message into the active query. */
   push(message: string): void;
+
+  /** Optional. The structured rows behind the next `push` prompt, passed immediately before it (see `QueryInput.messages`). */
+  noteMessages?(rows: MessageInRow[]): void;
 
   /** Signal that no more input will be sent. */
   end(): void;

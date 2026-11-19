@@ -27,3 +27,4 @@ import './self-mod/index.js';
 import './community-portal/index.js';
 import './host-shim/index.js';
 import './briefing/index.js';
+import './projected/index.js';

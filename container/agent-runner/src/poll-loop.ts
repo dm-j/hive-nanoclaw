@@ -241,6 +241,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
 
     const query = config.provider.query({
       prompt,
+      messages: keep,
       continuation,
       cwd: config.cwd,
       systemContext: config.systemContext,
@@ -537,6 +538,7 @@ export async function processQuery(
 
         const keptIds = keep.map((m) => m.id);
         const prompt = formatMessages(keep);
+        query.noteMessages?.(keep); // structured rows behind the pushed prompt (see QueryInput.messages)
         log(`Pushing ${keep.length} follow-up message(s) into active query`);
         query.push(prompt);
         archivePrompts.push(prompt);

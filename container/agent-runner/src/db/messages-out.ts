@@ -91,7 +91,29 @@ function messageRow(message: OutboundMessage): MessageOutRow {
   };
 }
 
-export function writeMessageOut(msg: WriteMessageOut): Promise<number> {
+/**
+ * Observers of what the agent writes outbound, called after the row is queued. For a module that must know what the agent
+ * said (the projected session's tail). Observers never affect the write: one that throws is ignored.
+ */
+type MessageOutObserver = (msg: WriteMessageOut, sequence: number) => void;
+const messageOutObservers: MessageOutObserver[] = [];
+export function onMessageOut(observer: MessageOutObserver): void {
+  messageOutObservers.push(observer);
+}
+
+export async function writeMessageOut(msg: WriteMessageOut): Promise<number> {
+  const sequence = await writeMessageOutRow(msg);
+  for (const observe of messageOutObservers) {
+    try {
+      observe(msg, sequence);
+    } catch {
+      /* an observer must never break delivery */
+    }
+  }
+  return sequence;
+}
+
+function writeMessageOutRow(msg: WriteMessageOut): Promise<number> {
   return getAgentMailbox().operations.writeMessageOut({
     id: msg.id,
     inReplyTo: msg.in_reply_to,

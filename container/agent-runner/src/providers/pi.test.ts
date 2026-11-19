@@ -153,4 +153,49 @@ describe('pi provider', () => {
     // and the provider passes 'off' (guarded by this source assertion, since the session's manager is internal)
     expect(fs.readFileSync(path.join(import.meta.dir, 'pi.ts'), 'utf8')).toContain("cacheWarming: 'off'");
   });
+
+  test('projected: every turn is a fresh Pi session whose one user message is tail + briefing + the new message', async () => {
+    const { PiProvider } = await import('./pi.js');
+    const cfgFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pi-proj-')), 'projected.json');
+    fs.writeFileSync(cfgFile, JSON.stringify({ version: 1, timezone: 'UTC', assistantName: 'Lumen', settings: { n: 12, cueTurns: 5, keep: 3, retention: 'window', ttlMs: 180000, briefDeadlineMs: 5000 } }));
+    process.env.NANOCLAW_PROJECTED_CONFIG = cfgFile;
+    let store: any = null;
+    const briefs = ['BRIEFING-ONE'];
+    const p = new PiProvider(
+      { model: 'role/test', env: env() },
+      {
+        load: () => (store ? JSON.parse(JSON.stringify(store)) : null),
+        save: (x) => void (store = JSON.parse(JSON.stringify(x))),
+        brief: async () => (briefs.length ? { ok: true as const, text: briefs.shift()!, ms: 1 } : { ok: false as const, reason: 'none', ms: 1 }),
+        ask: async () => null,
+      },
+    );
+    delete process.env.NANOCLAW_PROJECTED_CONFIG;
+    const row = (id: string, ts: string, text: string) => ({ id, seq: 1, kind: 'chat', timestamp: ts, status: 'pending', process_after: null, recurrence: null, series_id: null, tries: 0, trigger: 1, platform_id: 'p', channel_type: 'c', thread_id: null, content: JSON.stringify({ sender: 'David', text }), source_session_id: null, on_wake: 0 }) as any;
+    seen.length = 0;
+    script.push({ text: 'ANSWER-ONE' }, { text: 'ANSWER-TWO' });
+    const q = p.query({ prompt: '<message>formatted one</message>', messages: [row('m1', '2026-11-18T10:00:00Z', 'QUESTION-ONE')], cwd: '/tmp', systemContext: { instructions: 'SYS' } });
+    let results = 0;
+    for await (const e of q.events) {
+      if (e.type !== 'result') continue;
+      if (++results === 1) {
+        (p as any).projected.noteOutbound({ id: 'o1', ts: new Date().toISOString(), sender: 'Lumen → David', text: 'ANSWER-ONE' });
+        q.noteMessages!([row('m2', new Date(Date.now() + 1000).toISOString(), 'QUESTION-TWO')]);
+        q.push('<message>formatted two</message>');
+      } else q.end();
+    }
+    expect(seen).toHaveLength(2);
+    const userText = (b: any) => JSON.stringify(b.messages);
+    expect(seen[0].body.messages).toHaveLength(1);
+    expect(userText(seen[0].body)).toContain('QUESTION-ONE');
+    expect(userText(seen[0].body)).not.toContain('formatted one'); // the rows, not the poll loop's XML, are the message
+    // second request: a fresh session (one user message, no Pi history), carrying turn one, its answer, the briefing, and the new message in order
+    expect(seen[1].body.messages).toHaveLength(1);
+    const t2 = userText(seen[1].body);
+    for (const part of ['QUESTION-ONE', 'BRIEFING-ONE', 'ANSWER-ONE', 'QUESTION-TWO']) expect(t2).toContain(part);
+    expect(t2.indexOf('QUESTION-ONE')).toBeLessThan(t2.indexOf('BRIEFING-ONE'));
+    expect(t2.indexOf('BRIEFING-ONE')).toBeLessThan(t2.indexOf('ANSWER-ONE'));
+    expect(t2.indexOf('ANSWER-ONE')).toBeLessThan(t2.indexOf('QUESTION-TWO'));
+    expect(JSON.stringify(seen[1].body.system)).toContain('SYS');
+  });
 });

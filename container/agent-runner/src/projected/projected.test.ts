@@ -363,3 +363,72 @@ describe('requestBriefing', () => {
     expect(none.ms).toBeLessThan(2600);
   });
 });
+
+describe('ProjectedSession', () => {
+  const settings = { n: 12, cueTurns: 5, keep: 3, retention: 'window' as const, ttlMs: 180000, briefDeadlineMs: 25000 };
+  const row = (id: string, ts: string, text: string, sender = 'David') =>
+    ({ id, seq: 1, kind: 'chat', timestamp: ts, status: 'pending', process_after: null, recurrence: null, series_id: null, tries: 0, trigger: 1, platform_id: 'p', channel_type: 'c', thread_id: null, content: JSON.stringify({ sender, text }), source_session_id: null, on_wake: 0 }) as any;
+  const mk = (briefs: Array<string | null>) => {
+    let store: any = null;
+    const requests: any[] = [];
+    const logs: string[] = [];
+    let t = Date.parse('2026-11-18T10:00:00Z');
+    const deps = {
+      load: () => (store ? JSON.parse(JSON.stringify(store)) : null),
+      save: (p: any) => void (store = JSON.parse(JSON.stringify(p))),
+      brief: async (req: any) => {
+        requests.push(req);
+        const b = briefs.shift();
+        return b ? { ok: true as const, text: b, ms: 5 } : { ok: false as const, reason: 'timeout: no briefing within 25s', ms: 25000 };
+      },
+      ask: async () => null,
+      now: () => new Date((t += 60000)),
+      log: (m: string) => void logs.push(m),
+    };
+    return { deps, requests, logs, store: () => store };
+  };
+
+  test('turn 1 has no tail; the briefer is asked with the new message; the turn is remembered', async () => {
+    const { ProjectedSession } = await import('./session.js');
+    const m = mk(['Chen: scan booked 3 Dec. [[Chen#^a1]]']);
+    const s = new ProjectedSession({ settings, timezone: 'UTC', assistantName: 'Lumen' }, m.deps);
+    s.noteInbound([row('m1', '2026-11-18T10:00:30Z', 'when is the scan?')]);
+    const r = await s.prepare({ systemUnits: 100, toolsUnits: 50 });
+    expect(m.requests[0].turns).toContain('when is the scan?');
+    expect(r.text).toContain('when is the scan?');
+    expect(r.decision.tailTurns).toBe(0);
+    expect(m.store().turns.map((t: any) => t.id)).toEqual(['m1']);
+    expect(m.store().briefings).toHaveLength(1);
+    expect(m.logs[0]).toContain('projected turn:');
+    expect(m.logs[0]).not.toContain('when is the scan'); // metadata only
+  });
+
+  test('turn 2: the tail holds turn 1 and the agent reply, oldest first, with the briefing interleaved; a failed briefing keeps the old ones', async () => {
+    const { ProjectedSession } = await import('./session.js');
+    const m = mk(['B1 text', null]);
+    const s = new ProjectedSession({ settings, timezone: 'UTC', assistantName: 'Lumen' }, m.deps);
+    s.noteInbound([row('m1', '2026-11-18T10:00:30Z', 'first question')]);
+    await s.prepare({ systemUnits: 100, toolsUnits: 50 });
+    s.noteOutbound({ id: 'o1', ts: '2026-11-18T10:01:30Z', sender: 'Lumen → David', text: 'first answer' });
+    s.noteInbound([row('m2', '2026-11-18T10:05:00Z', 'second question')]);
+    const r = await s.prepare({ systemUnits: 100, toolsUnits: 50 });
+    const t = r.text;
+    expect(t.indexOf('first question')).toBeLessThan(t.indexOf('B1 text'));
+    expect(t.indexOf('B1 text')).toBeLessThan(t.indexOf('first answer'));
+    expect(t.indexOf('first answer')).toBeLessThan(t.indexOf('second question'));
+    expect(r.briefed?.ok).toBe(false);
+    expect(m.store().briefings).toHaveLength(1);
+    expect(r.decision.briefingsShown).toBe(1); // the stored one still shows
+  });
+
+  test('a prompt with no rows (a retry nudge) becomes a System turn; echo rows are not turns', async () => {
+    const { ProjectedSession, turnFromRow } = await import('./session.js');
+    const m = mk([null]);
+    const s = new ProjectedSession({ settings, timezone: 'UTC', assistantName: 'Lumen' }, m.deps);
+    const r = await s.prepare({ systemUnits: 1, toolsUnits: 1, fallbackText: 'please wrap your reply' });
+    expect(r.text).toContain('System:');
+    expect(r.text).toContain('please wrap your reply');
+    expect(turnFromRow({ ...row('e1', '2026-11-18T10:00:00Z', 'x'), channel_type: 'session-echo' })).toBeNull();
+    expect(turnFromRow(row('c1', '2026-11-18T10:00:00Z', 'hello'))).toMatchObject({ id: 'c1', sender: 'David', text: 'hello' });
+  });
+});

@@ -5,6 +5,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../session-manager.js', () => ({ writeSessionMessage: vi.fn().mockResolvedValue(undefined) }));
+const projectedRow = vi.hoisted(() => ({ value: { enabled: true, settings: { briefDeadlineMs: 2000 } } as unknown }));
+vi.mock('../projected/settings.js', () => ({ getProjected: vi.fn(async () => projectedRow.value) }));
 
 import { writeSessionMessage } from '../../session-manager.js';
 import { callSeeker, handleBriefRequest } from './call.js';
@@ -81,6 +83,13 @@ describe('handleBriefRequest', () => {
     expect(msg.trigger).toBe(false);
     expect(JSON.parse(msg.content)).toMatchObject({ type: 'brief_response', requestId: 'brief-1', ok: true, markdown: 'B' });
     expect(msg.content).toContain('"requestId":"brief-1"'); // what the container's response lookup matches
+  });
+  it('refuses a group that is not projected, and says so', async () => {
+    projectedRow.value = { enabled: false, settings: { briefDeadlineMs: 2000 } };
+    process.env.HIVE_SEEKER_SOCKET = await seeker((_r, res) => json(res, 200, { ok: true, markdown: 'B' }));
+    await handleBriefRequest({ requestId: 'brief-3', turns: 'hi' }, session);
+    expect(JSON.parse((vi.mocked(writeSessionMessage).mock.calls[0][2] as any).content).error.code).toBe('forbidden');
+    projectedRow.value = { enabled: true, settings: { briefDeadlineMs: 2000 } };
   });
   it('drops a request with no usable id, and answers an unconfigured host with an error rather than silence', async () => {
     await handleBriefRequest({ requestId: '../x', turns: 'hi' }, session);

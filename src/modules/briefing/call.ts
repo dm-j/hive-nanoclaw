@@ -10,6 +10,7 @@ import http from 'node:http';
 
 import { log } from '../../log.js';
 import { writeSessionMessage } from '../../session-manager.js';
+import { getProjected } from '../projected/settings.js';
 import type { Session } from '../../types.js';
 
 export const DEFAULT_DEADLINE_MS = 25_000;
@@ -88,7 +89,11 @@ export async function handleBriefRequest(content: Record<string, unknown>, sessi
     log.warn('brief_request without a usable requestId', { sessionId: session.id });
     return;
   }
-  const outcome = await callSeeker(process.env.HIVE_SEEKER_SOCKET, { turns: content.turns, briefings: content.briefings, hint: content.hint }, Number(process.env.HIVE_BRIEF_DEADLINE_MS) || DEFAULT_DEADLINE_MS);
+  // Only projected sessions may ask: the briefer reads the vault, so which groups may use it is an operator decision.
+  const projected = await getProjected(session.agent_group_id);
+  const outcome: BriefOutcome = !projected?.enabled
+    ? { ok: false, ms: 0, error: { code: 'forbidden', message: 'this agent group is not a projected session' } }
+    : await callSeeker(process.env.HIVE_SEEKER_SOCKET, { turns: content.turns, briefings: content.briefings, hint: content.hint }, projected.settings.briefDeadlineMs);
   // Metadata only: never the conversation or the briefing.
   log.info('briefing', { agentGroupId: session.agent_group_id, sessionId: session.id, ok: outcome.ok, ms: outcome.ms, code: outcome.error?.code });
   await writeSessionMessage(session.agent_group_id, session.id, {

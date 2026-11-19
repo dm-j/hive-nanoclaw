@@ -18,7 +18,16 @@ import path from 'node:path';
 
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 
+import type { MessageInRow } from '../db/messages-in.js';
+import { getAgentMailbox } from '../mailbox/index.js';
+import { onMessageOut } from '../db/messages-out.js';
+import { findByRouting } from '../destinations.js';
 import { listRegisteredTools } from '../mcp-tools/server.js';
+import { requestBriefing } from '../projected/brief-client.js';
+import { loadProjectedConfig } from '../projected/config.js';
+import { routerAsk } from '../projected/context.js';
+import { ProjectedSession, type Persisted, type SessionDeps } from '../projected/session.js';
+import { units as unitsOf } from '../projected/units.js';
 import { createInferenceTap } from './debug-tap.js';
 import type { MemorySessionHookRegistration } from '../memory/session-hook.js';
 import { registerProvider } from './provider-registry.js';
@@ -81,8 +90,62 @@ function assistantText(message: { role?: string; content?: unknown } | undefined
     .join('');
 }
 
+/** A running Pi session plus what it has reported so far. */
+interface OpenPi {
+  session: Awaited<ReturnType<typeof createAgentSession>>['session'];
+  out: ProviderEvent[];
+  turn: { lastText: string; lastError: string | undefined };
+  dispose(): void;
+}
+
+const STATE_KEY = 'projected:v1';
+
 export class PiProvider implements AgentProvider {
-  constructor(private readonly options: ProviderOptions = {}) {}
+  private readonly projected: ProjectedSession | null;
+
+  /** `testDeps` replaces the real briefing, router, clock and storage; production passes none. */
+  constructor(
+    private readonly options: ProviderOptions = {},
+    testDeps?: Partial<SessionDeps>,
+  ) {
+    const cfg = loadProjectedConfig();
+    if (!cfg) {
+      this.projected = null;
+      return;
+    }
+    const env = options.env ?? process.env;
+    const ops = () => getAgentMailbox().operations;
+    this.projected = new ProjectedSession(cfg, {
+      load: () => {
+        const v = ops().getState(STATE_KEY)?.value;
+        try {
+          return v ? (JSON.parse(v) as Persisted) : null;
+        } catch {
+          return null; // a corrupt state is an empty conversation, not a crash
+        }
+      },
+      save: (p) => ops().setState(STATE_KEY, JSON.stringify(p)),
+      brief: (req, o) => requestBriefing(req, { deadlineMs: o.deadlineMs }),
+      ask: routerAsk({ baseUrl: env.NANOCLAW_PI_BASE_URL || env.ANTHROPIC_BASE_URL, sessionId: env.NANOCLAW_SESSION_ID, model: options.model }),
+      now: () => new Date(),
+      log,
+      ...testDeps,
+    });
+    const session = this.projected;
+    // What the agent says becomes part of the conversation as it is queued for delivery.
+    onMessageOut((msg) => {
+      if (msg.kind !== 'chat') return;
+      let text = '';
+      try {
+        text = String((JSON.parse(msg.content) as { text?: unknown }).text ?? '');
+      } catch {
+        return;
+      }
+      if (!text.trim()) return;
+      const dest = findByRouting(msg.channel_type, msg.platform_id);
+      session.noteOutbound({ id: msg.id, ts: new Date().toISOString(), sender: `${cfg.assistantName}${dest ? ` → ${dest.displayName}` : ''}`, text });
+    });
+  }
 
   registerMemorySessionHook(_hook: MemorySessionHookRegistration): void {
     // Pi has no native session-start hook; memory reaches the model through the assembled prompt.
@@ -94,11 +157,15 @@ export class PiProvider implements AgentProvider {
 
   query(input: QueryInput): AgentQuery {
     const options = this.options;
-    const pending: string[] = [input.prompt];
+    const projected = this.projected;
+    // Each prompt travels with the structured rows behind it (none for a retry nudge from the poll loop).
+    const pending: Array<{ prompt: string; rows: MessageInRow[] }> = [{ prompt: input.prompt, rows: input.messages ?? [] }];
+    let staged: MessageInRow[] = [];
     let wake: (() => void) | null = null;
     let ended = false;
     let aborted = false;
     let abortSession: (() => Promise<void>) | null = null;
+    let lastReply = '';
 
     const poke = () => wake?.();
 
@@ -108,9 +175,13 @@ export class PiProvider implements AgentProvider {
         const endpoint = piEndpointFromEnv(options.env ?? process.env);
         const modelId = options.model;
         if (!modelId) throw new Error('pi provider: no model configured');
-
+        const system = input.systemContext?.instructions ?? '';
         const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-agent-'));
-        try {
+        const tap = createInferenceTap((options.env ?? process.env).NANOCLAW_DEBUG_INFERENCE_DIR, `pi:${modelId}`);
+        let open: OpenPi | null = null;
+        const toolsUnits = () => unitsOf(JSON.stringify(registeredToolsForPi().map((t: any) => ({ name: t.name, description: t.description, parameters: t.parameters }))));
+
+        const openSession = async (): Promise<OpenPi> => {
           fs.writeFileSync(
             path.join(agentDir, 'models.json'),
             JSON.stringify({
@@ -121,8 +192,6 @@ export class PiProvider implements AgentProvider {
           await modelRuntime.setRuntimeApiKey(PROVIDER_ID, endpoint.apiKey);
           const model = modelRuntime.getModel(PROVIDER_ID, modelId);
           if (!model) throw new Error(`pi provider: model ${modelId} is not configured`);
-
-          const system = input.systemContext?.instructions ?? '';
           const loader = new DefaultResourceLoader({
             cwd: input.cwd,
             agentDir,
@@ -131,8 +200,6 @@ export class PiProvider implements AgentProvider {
             appendSystemPromptOverride: () => [],
           });
           await loader.reload();
-
-          const customTools = registeredToolsForPi();
           const { session } = await createAgentSession({
             cwd: input.cwd,
             agentDir,
@@ -142,39 +209,40 @@ export class PiProvider implements AgentProvider {
             resourceLoader: loader,
             noTools: 'builtin',
             // @ts-expect-error: tool definitions are built structurally from the registry
-            customTools,
+            customTools: registeredToolsForPi(),
             sessionManager: SessionManager.inMemory(input.cwd),
             // cacheWarming defaults to "idle" in Pi: it sends extra requests to keep a provider's cache warm. We decide
             // when a request is worth sending (projected sessions ask the router first), so Pi must never send its own.
             settingsManager: SettingsManager.inMemory({ cacheWarming: 'off', compaction: { enabled: false }, retry: { enabled: true, maxRetries: 1 } }),
           });
           abortSession = () => session.abort();
-
           // Debug only (off unless the host sets NANOCLAW_DEBUG_INFERENCE_DIR): keep a copy of what is sent and what comes back.
-          const tap = createInferenceTap((options.env ?? process.env).NANOCLAW_DEBUG_INFERENCE_DIR, `pi:${modelId}`);
           const prevPayload = session.agent.onPayload;
           session.agent.onPayload = async (payload, m) => {
             const final = (await prevPayload?.(payload, m)) ?? payload;
             tap.request(final, m);
             return final;
           };
-
-          const out: ProviderEvent[] = [];
-          let lastText = '';
-          let lastError: string | undefined;
+          const o: OpenPi = { session, out: [], turn: { lastText: '', lastError: undefined }, dispose: () => session.dispose() };
           session.subscribe((e: { type: string; message?: { role?: string; content?: unknown; stopReason?: string; errorMessage?: string } }) => {
-            out.push({ type: 'activity' });
+            o.out.push({ type: 'activity' });
             if (e.type === 'message_end' && e.message?.role === 'assistant') {
               tap.response(e.message);
               const t = assistantText(e.message);
               if (t) {
-                lastText = t;
-                out.push({ type: 'text', text: t });
+                o.turn.lastText = t;
+                o.out.push({ type: 'text', text: t });
               }
-              if (e.message.stopReason === 'error') lastError = e.message.errorMessage ?? 'model error';
+              if (e.message.stopReason === 'error') o.turn.lastError = e.message.errorMessage ?? 'model error';
             }
           });
+          return o;
+        };
 
+        try {
+          // A plain session keeps one Pi session for the whole query. A projected one builds a fresh session for every turn:
+          // its context is assembled from the tail, the briefings and the new message, and there is nothing to resume.
+          if (!projected) open = await openSession();
           yield { type: 'init', continuation: `pi-${Date.now().toString(36)}` };
           try {
             while (!aborted) {
@@ -186,10 +254,23 @@ export class PiProvider implements AgentProvider {
                 wake = null;
                 continue;
               }
-              const prompt = pending.shift()!;
-              lastText = '';
-              lastError = undefined;
-              const run = session.prompt(prompt).then(
+              const item = pending.shift()!;
+              let prompt = item.prompt;
+              if (projected) {
+                // Rows noted for this prompt are the new message. With none (a retry nudge from the poll loop), the previous
+                // reply is shown first, since this session does not remember it.
+                projected.noteInbound(item.rows);
+                const fallbackText = projected.hasPending() ? undefined : lastReply ? `[Your previous reply was not delivered:]\n${lastReply}\n\n${prompt}` : prompt;
+                const prepared = await projected.prepare({ systemUnits: unitsOf(system), toolsUnits: toolsUnits(), fallbackText });
+                prompt = prepared.text;
+                open?.dispose();
+                open = await openSession();
+                yield { type: 'activity' };
+              }
+              const cur = open!;
+              cur.turn.lastText = '';
+              cur.turn.lastError = undefined;
+              const run = cur.session.prompt(prompt).then(
                 () => null,
                 (err: unknown) => err,
               );
@@ -201,21 +282,22 @@ export class PiProvider implements AgentProvider {
               });
               while (!done) {
                 await Promise.race([finished, new Promise((r) => setTimeout(r, 200))]);
-                while (out.length) yield out.shift()!;
+                while (cur.out.length) yield cur.out.shift()!;
               }
               const err = await finished;
-              while (out.length) yield out.shift()!;
+              while (cur.out.length) yield cur.out.shift()!;
               if (aborted) break;
-              if (err || lastError) {
-                const message = err instanceof Error ? err.message : String(err ?? lastError);
+              lastReply = cur.turn.lastText;
+              if (err || cur.turn.lastError) {
+                const message = err instanceof Error ? err.message : String(err ?? cur.turn.lastError);
                 yield { type: 'error', message, retryable: false };
                 yield { type: 'result', text: null, isError: true, error: message };
               } else {
-                yield { type: 'result', text: lastText || null };
+                yield { type: 'result', text: cur.turn.lastText || null };
               }
             }
           } finally {
-            session.dispose();
+            open?.dispose();
           }
         } finally {
           fs.rmSync(agentDir, { recursive: true, force: true });
@@ -225,8 +307,12 @@ export class PiProvider implements AgentProvider {
 
     return {
       push(message: string) {
-        pending.push(message);
+        pending.push({ prompt: message, rows: staged });
+        staged = [];
         poke();
+      },
+      noteMessages(rows) {
+        staged = rows;
       },
       end() {
         ended = true;
