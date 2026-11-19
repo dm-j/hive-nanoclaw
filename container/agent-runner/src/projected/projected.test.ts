@@ -327,3 +327,39 @@ describe('router client', () => {
     expect(guessCache('2026-11-16T13:08:30Z', 180000, now)).toBe('live');
   });
 });
+
+describe('requestBriefing', () => {
+  const mk = (answer: unknown | null, delayPolls = 0) => {
+    const sent: any[] = [];
+    let polls = 0;
+    let t = 1000;
+    const completed: string[][] = [];
+    const deps = {
+      send: (_id: string, c: string) => void sent.push(JSON.parse(c)),
+      find: (rid: string) => (answer !== null && polls++ >= delayPolls ? { id: 'row1', content: JSON.stringify({ type: 'brief_response', requestId: rid, ...(answer as object) }) } : undefined),
+      complete: (ids: string[]) => void completed.push(ids),
+      sleep: async (ms: number) => void (t += ms),
+      now: () => t,
+    };
+    return { deps, sent, completed };
+  };
+  test('sends one brief_request and returns the briefing text once the answer arrives', async () => {
+    const { requestBriefing } = await import('./brief-client.js');
+    const m = mk({ ok: true, markdown: 'B1' }, 3);
+    const r = await requestBriefing({ turns: 'cue' }, { deps: m.deps });
+    expect(r).toMatchObject({ ok: true, text: 'B1' });
+    expect(m.sent).toHaveLength(1);
+    expect(m.sent[0]).toMatchObject({ action: 'brief_request', turns: 'cue', briefings: '' });
+    expect(m.completed).toEqual([['row1']]);
+  });
+  test('a host-side failure and a missing answer are results, not exceptions; the deadline is honoured', async () => {
+    const { requestBriefing } = await import('./brief-client.js');
+    const f = await requestBriefing({ turns: 'c' }, { deps: mk({ ok: false, error: { code: 'busy', message: 'too many' } }).deps });
+    expect(f).toMatchObject({ ok: false, reason: 'busy: too many' });
+    const m = mk(null);
+    const none = await requestBriefing({ turns: 'c' }, { deadlineMs: 2000, deps: m.deps });
+    expect(none.ok).toBe(false);
+    expect(none.ms).toBeGreaterThanOrEqual(2000);
+    expect(none.ms).toBeLessThan(2600);
+  });
+});

@@ -19,6 +19,7 @@ import path from 'node:path';
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 
 import { listRegisteredTools } from '../mcp-tools/server.js';
+import { createInferenceTap } from './debug-tap.js';
 import type { MemorySessionHookRegistration } from '../memory/session-hook.js';
 import { registerProvider } from './provider-registry.js';
 import type { AgentProvider, AgentQuery, ProviderEvent, ProviderOptions, QueryInput } from './types.js';
@@ -143,9 +144,20 @@ export class PiProvider implements AgentProvider {
             // @ts-expect-error: tool definitions are built structurally from the registry
             customTools,
             sessionManager: SessionManager.inMemory(input.cwd),
-            settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: true, maxRetries: 1 } }),
+            // cacheWarming defaults to "idle" in Pi: it sends extra requests to keep a provider's cache warm. We decide
+            // when a request is worth sending (projected sessions ask the router first), so Pi must never send its own.
+            settingsManager: SettingsManager.inMemory({ cacheWarming: 'off', compaction: { enabled: false }, retry: { enabled: true, maxRetries: 1 } }),
           });
           abortSession = () => session.abort();
+
+          // Debug only (off unless the host sets NANOCLAW_DEBUG_INFERENCE_DIR): keep a copy of what is sent and what comes back.
+          const tap = createInferenceTap((options.env ?? process.env).NANOCLAW_DEBUG_INFERENCE_DIR, `pi:${modelId}`);
+          const prevPayload = session.agent.onPayload;
+          session.agent.onPayload = async (payload, m) => {
+            const final = (await prevPayload?.(payload, m)) ?? payload;
+            tap.request(final, m);
+            return final;
+          };
 
           const out: ProviderEvent[] = [];
           let lastText = '';
@@ -153,6 +165,7 @@ export class PiProvider implements AgentProvider {
           session.subscribe((e: { type: string; message?: { role?: string; content?: unknown; stopReason?: string; errorMessage?: string } }) => {
             out.push({ type: 'activity' });
             if (e.type === 'message_end' && e.message?.role === 'assistant') {
+              tap.response(e.message);
               const t = assistantText(e.message);
               if (t) {
                 lastText = t;

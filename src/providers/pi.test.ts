@@ -22,4 +22,13 @@ describe('pi host config', () => {
     expect(r.env?.NANOCLAW_PI_BASE_URL).toBeUndefined();
     expect(r.env?.NANOCLAW_SESSION_ID).toBe('sess-42');
   });
+
+  it('debug capture is off unless NANOCLAW_DEBUG_INFERENCE=1, and then points at the session directory', async () => {
+    const off = await getProviderContainerConfig('pi')!(ctx({}));
+    expect(off.env?.NANOCLAW_DEBUG_INFERENCE_DIR).toBeUndefined();
+    const on = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_DEBUG_INFERENCE: '1' }));
+    expect(on.env?.NANOCLAW_DEBUG_INFERENCE_DIR).toBe('/workspace/debug/inference');
+    const other = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_DEBUG_INFERENCE: 'true' }));
+    expect(other.env?.NANOCLAW_DEBUG_INFERENCE_DIR).toBeUndefined();
+  });
 });

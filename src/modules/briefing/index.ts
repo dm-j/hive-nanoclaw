@@ -1,0 +1,9 @@
+/**
+ * Briefing module: the host's end of projected sessions' briefing path. A container asks (`brief_request`), the host asks the
+ * Seeker over its socket and answers. See call.ts, and docs/projected-sessions.md in hive-vault-tools for the design.
+ */
+import { registerDeliveryAction } from '../../delivery.js';
+import { unguarded } from '../../guard/index.js';
+import { handleBriefRequest } from './call.js';
+
+registerDeliveryAction('brief_request', handleBriefRequest, unguarded('read-only: the Seeker returns a briefing for the text it is given and holds no state per agent'));

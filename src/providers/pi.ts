@@ -9,12 +9,20 @@
 import path from 'path';
 
 import { readEnvFile } from '../env.js';
+import { log } from '../log.js';
 import { registerProviderContainerConfig } from './provider-container-registry.js';
+
+/**
+ * Debug capture of inference traffic (see container/agent-runner/src/providers/debug-tap.ts). Host-wide switch, off unless
+ * NANOCLAW_DEBUG_INFERENCE=1. Files land in the session directory (`<session>/debug/inference`), mode 0600, newest 200 kept.
+ * It writes conversation content to disk, so every spawn that has it on says so in the host log.
+ */
+export const DEBUG_INFERENCE_DIR = '/workspace/debug/inference';
 
 const PASSTHROUGH = ['NANOCLAW_PI_BASE_URL', 'NANOCLAW_PI_API', 'NANOCLAW_PI_API_KEY'] as const;
 
 registerProviderContainerConfig('pi', (ctx) => {
-  const fromFile = readEnvFile([...PASSTHROUGH]);
+  const fromFile = readEnvFile([...PASSTHROUGH, 'NANOCLAW_DEBUG_INFERENCE']);
   const env: Record<string, string> = {
     NANOCLAW_SESSION_ID: path.basename(ctx.sessionDir),
     NANOCLAW_AGENT_GROUP_ID: ctx.agentGroupId,
@@ -22,6 +30,11 @@ registerProviderContainerConfig('pi', (ctx) => {
   for (const key of PASSTHROUGH) {
     const value = ctx.hostEnv[key]?.trim() || fromFile[key]?.trim();
     if (value) env[key] = value;
+  }
+  const debug = ctx.hostEnv.NANOCLAW_DEBUG_INFERENCE?.trim() || fromFile.NANOCLAW_DEBUG_INFERENCE?.trim();
+  if (debug === '1') {
+    env.NANOCLAW_DEBUG_INFERENCE_DIR = DEBUG_INFERENCE_DIR;
+    log.warn('DEBUG: inference traffic capture is ON for this session; conversation content is written to the session directory', { sessionDir: ctx.sessionDir });
   }
   return { env };
 });

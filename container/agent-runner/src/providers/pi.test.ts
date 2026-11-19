@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
@@ -121,5 +124,33 @@ describe('pi provider', () => {
       if (e.type === 'result') q.end();
     }
     expect(out.some((e) => e.type === 'result' && e.isError)).toBe(true);
+  });
+
+  test('debug capture is off by default and, when on, records exactly what the model was sent and what it said', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-tap-'));
+    // off: nothing written
+    script.push({ text: 'quiet' });
+    await collect(createProvider('pi', { model: 'role/test', env: env() }).query({ prompt: 'p0', cwd: '/tmp' }), 1);
+    expect(fs.readdirSync(dir)).toEqual([]);
+    // on
+    seen.length = 0;
+    script.push({ text: 'recorded' });
+    await collect(createProvider('pi', { model: 'role/test', env: { ...env(), NANOCLAW_DEBUG_INFERENCE_DIR: dir } }).query({ prompt: 'secret-prompt-text', cwd: '/tmp', systemContext: { instructions: 'SYS' } }), 1);
+    const files = fs.readdirSync(dir).sort();
+    expect(files).toEqual(['000001-request.json', '000001-response.json']);
+    const req = JSON.parse(fs.readFileSync(path.join(dir, files[0]), 'utf8'));
+    const res = JSON.parse(fs.readFileSync(path.join(dir, files[1]), 'utf8'));
+    expect(req.payload).toEqual(seen[0].body); // byte-for-byte what the router received
+    expect(JSON.stringify(req.payload)).toContain('secret-prompt-text');
+    expect(JSON.stringify(res.message)).toContain('recorded');
+    expect(fs.statSync(path.join(dir, files[0])).mode & 0o777).toBe(0o600);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('Pi never sends its own cache-warming requests', async () => {
+    const { SettingsManager } = await import('@earendil-works/pi-coding-agent');
+    expect(SettingsManager.inMemory({}).getCacheWarmingMode()).not.toBe('off'); // the default we are overriding
+    // and the provider passes 'off' (guarded by this source assertion, since the session's manager is internal)
+    expect(fs.readFileSync(path.join(import.meta.dir, 'pi.ts'), 'utf8')).toContain("cacheWarming: 'off'");
   });
 });
