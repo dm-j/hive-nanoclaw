@@ -1462,7 +1462,15 @@ export function composeSessionSpec(input: ComposeSessionSpecInput): SessionSpec 
   // the image has no passwd entry for resolves HOME to '/', and the provider
   // SDK's `mkdir ~/.claude` dies EACCES; /home/node is chmod 777 in the agent
   // image, so it is writable by any uid under both drivers.
-  const runAs = hostUid != null && hostUid !== 0 ? { uid: hostUid, gid: hostGid ?? hostUid } : undefined;
+  // Hive: under ROOTLESS Docker the host user is container uid 0 and any other uid lands in the account's subuid range, where
+  // it cannot read or write the host-owned mounts. NANOCLAW_CONTAINER_USER=<uid>:<gid> overrides the mapping (0:0 there: the
+  // container's root is the unprivileged host account). Unset, behaviour is unchanged.
+  const userOverride = /^(\d+):(\d+)$/.exec(process.env.NANOCLAW_CONTAINER_USER ?? '');
+  const runAs = userOverride
+    ? { uid: Number(userOverride[1]), gid: Number(userOverride[2]) }
+    : hostUid != null && hostUid !== 0
+      ? { uid: hostUid, gid: hostGid ?? hostUid }
+      : undefined;
   if (runAs) env.HOME = '/home/node';
 
   const agent: ContainerSpec = {
