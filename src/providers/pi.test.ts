@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+
+import { getProviderContainerConfig } from './provider-container-registry.js';
+import './pi.js';
+
+describe('pi host config', () => {
+  const ctx = (hostEnv: NodeJS.ProcessEnv) => ({
+    sessionDir: '/data/v2-sessions/sess-42',
+    agentGroupId: 'grp-7',
+    groupDir: '/groups/lumen',
+    selectedSkills: [],
+    hostEnv,
+  });
+
+  it('passes identity and the configured endpoint', async () => {
+    const r = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_PI_BASE_URL: 'http://router:3000' }));
+    expect(r.env).toMatchObject({ NANOCLAW_SESSION_ID: 'sess-42', NANOCLAW_AGENT_GROUP_ID: 'grp-7', NANOCLAW_PI_BASE_URL: 'http://router:3000' });
+  });
+
+  it('passes no endpoint when none is configured', async () => {
+    const r = await getProviderContainerConfig('pi')!(ctx({}));
+    expect(r.env?.NANOCLAW_PI_BASE_URL).toBeUndefined();
+    expect(r.env?.NANOCLAW_SESSION_ID).toBe('sess-42');
+  });
+});

@@ -39,6 +39,14 @@ export function registerTools(tools: McpToolDefinition[]): void {
   }
 }
 
+/**
+ * The registered tools, in registration order, for a runtime that runs them in-process instead of over MCP stdio
+ * (the Pi provider). Same definitions, same handlers: nothing is copied, so extensions and shims behave identically.
+ */
+export function listRegisteredTools(): readonly McpToolDefinition[] {
+  return allTools;
+}
+
 /** Additive extension of an already-registered tool. All fields optional. */
 export interface ToolExtension {
   /**
