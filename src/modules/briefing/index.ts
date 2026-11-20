@@ -5,5 +5,7 @@
 import { registerDeliveryAction } from '../../delivery.js';
 import { unguarded } from '../../guard/index.js';
 import { handleBriefRequest } from './call.js';
+import { handleWikiRead } from './read.js';
 
 registerDeliveryAction('brief_request', handleBriefRequest, unguarded('read-only: the Seeker returns a briefing for the text it is given and holds no state per agent'));
+registerDeliveryAction('wiki_read', handleWikiRead, unguarded('read-only: a deterministic read of one vault path through the Seeker; projected groups only, rate limited, nothing generated'));

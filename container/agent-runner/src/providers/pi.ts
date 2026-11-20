@@ -31,6 +31,8 @@ import { ProjectedSession, type Persisted, type SessionDeps } from '../projected
 import { units as unitsOf } from '../projected/units.js';
 import { createInferenceTap } from './debug-tap.js';
 import { nclPiTool } from './pi-ncl.js';
+import { wikiPiTool } from './pi-wiki.js';
+import { loadProjectedConfig as projectedConfigNow } from '../projected/config.js';
 import type { MemorySessionHookRegistration } from '../memory/session-hook.js';
 import { registerProvider } from './provider-registry.js';
 import type { AgentProvider, AgentQuery, ProviderEvent, ProviderOptions, QueryInput } from './types.js';
@@ -84,6 +86,8 @@ export function registeredToolsForPi(): unknown[] {
   }));
   // `ncl` is a command-line tool for other providers; Pi has no shell, so it is offered as a tool (see pi-ncl.ts).
   tools.push(nclPiTool());
+  // Following a briefing's citation to its source: for projected sessions only (the host refuses any other; see pi-wiki.ts).
+  if (projectedConfigNow()) tools.push(wikiPiTool());
   return tools;
 }
 

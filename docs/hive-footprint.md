@@ -37,7 +37,7 @@ install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile`
 * `src/providers/pi.ts` (host side of the Pi provider) and its `debug-tap`
 * `src/gateway-providers/onecli*.ts`, `container/skills/onecli-gateway/` (the OneCLI overlay, copied from `add-onecli/payload`)
 * `container/agent-runner/src/projected/` (assembler, briefing client, config, contract text)
-* `container/agent-runner/src/providers/pi*.ts`, `debug-tap.ts`, `pi-ncl.ts`
+* `container/agent-runner/src/providers/pi*.ts`, `debug-tap.ts`, `pi-ncl.ts`, `pi-wiki.ts`
 * `container/agent-runner/src/mcp-tools/shims.ts`
 * `docs/hive-footprint.md`, `docs/shims.md`
 
