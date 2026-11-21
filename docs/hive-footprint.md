@@ -20,7 +20,7 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `container/agent-runner/src/mcp-tools/index.ts` | one import line (shims) | barrel |
 | `container/agent-runner/src/providers/index.ts` | one import line (pi) | barrel |
 | `container/agent-runner/src/provider-contracts/index.ts` | one import line | barrel |
-| `container/agent-runner/package.json`, `bun.lock` | `@earendil-works/pi-coding-agent` pinned exactly | Pi provider |
+| `container/agent-runner/package.json`, `container/agent-runner/bun.lock` | `@earendil-works/pi-coding-agent` pinned exactly | Pi provider |
 | `src/container-runner.ts` | `NANOCLAW_CONTAINER_USER` override of the container user (rootless Docker); the spawn-prepare hook call | rootless uid mapping; shim manifest and projected config written before spawn |
 | `src/modules/index.ts` | 3 import lines (host-shim, briefing, projected) | barrel |
 | `src/providers/index.ts` | one import line (pi) | barrel |
