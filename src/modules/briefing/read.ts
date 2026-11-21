@@ -33,11 +33,20 @@ export interface ReadOutcome {
 }
 
 /** GET /v1/read on the Seeker socket. */
-export async function callSeekerRead(socketPath: string | undefined, link: unknown, deadlineMs: number = READ_DEADLINE_MS): Promise<ReadOutcome> {
+export async function callSeekerRead(
+  socketPath: string | undefined,
+  link: unknown,
+  deadlineMs: number = READ_DEADLINE_MS,
+): Promise<ReadOutcome> {
   const t0 = Date.now();
-  const fail = (code: string, message: string): ReadOutcome => ({ ok: false, ms: Date.now() - t0, error: { code, message } });
+  const fail = (code: string, message: string): ReadOutcome => ({
+    ok: false,
+    ms: Date.now() - t0,
+    error: { code, message },
+  });
   if (!socketPath) return fail('not-configured', 'no Seeker socket is configured on this host (HIVE_SEEKER_SOCKET)');
-  if (typeof link !== 'string' || !link.trim() || link.length > MAX_PATH_CHARS) return fail('invalid-args', `path must be a non-empty string of at most ${MAX_PATH_CHARS} characters`);
+  if (typeof link !== 'string' || !link.trim() || link.length > MAX_PATH_CHARS)
+    return fail('invalid-args', `path must be a non-empty string of at most ${MAX_PATH_CHARS} characters`);
   return new Promise<ReadOutcome>((resolve) => {
     let settled = false;
     const done = (o: ReadOutcome) => {
@@ -46,41 +55,51 @@ export async function callSeekerRead(socketPath: string | undefined, link: unkno
       clearTimeout(timer);
       resolve(o);
     };
-    const req = http.request({ socketPath, path: `/v1/read?link=${encodeURIComponent(link)}`, method: 'GET' }, (res) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      res.on('data', (c: Buffer) => {
-        size += c.length;
-        if (size > 200_000) {
-          req.destroy();
-          done(fail('too-large', 'Seeker response too large'));
-        } else chunks.push(c);
-      });
-      res.on('end', () => {
-        let j: Record<string, unknown> = {};
-        try {
-          j = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        } catch {
-          return done(fail('bad-response', `Seeker answered ${res.statusCode} with something that is not JSON`));
-        }
-        if (res.statusCode === 200 && j.ok === true && typeof j.text === 'string') {
-          return done({
-            ok: true,
-            ms: Date.now() - t0,
-            path: String(j.path ?? ''),
-            kind: String(j.kind ?? ''),
-            ...(typeof j.blockKind === 'string' ? { blockKind: j.blockKind } : {}),
-            status: String(j.status ?? ''),
-            notes: Array.isArray(j.notes) ? j.notes.filter((n): n is string => typeof n === 'string').slice(0, 10) : [],
-            truncated: j.truncated === true,
-            text: j.text,
-            ...(Number.isInteger(j.startLine) ? { startLine: j.startLine as number } : {}),
-            ...(Number.isInteger(j.endLine) ? { endLine: j.endLine as number } : {}),
-          });
-        }
-        done(fail(res.statusCode === 404 ? 'not-found' : 'seeker-error', String(j.error ?? `Seeker answered ${res.statusCode}`).slice(0, 300)));
-      });
-    });
+    const req = http.request(
+      { socketPath, path: `/v1/read?link=${encodeURIComponent(link)}`, method: 'GET' },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (c: Buffer) => {
+          size += c.length;
+          if (size > 200_000) {
+            req.destroy();
+            done(fail('too-large', 'Seeker response too large'));
+          } else chunks.push(c);
+        });
+        res.on('end', () => {
+          let j: Record<string, unknown> = {};
+          try {
+            j = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          } catch {
+            return done(fail('bad-response', `Seeker answered ${res.statusCode} with something that is not JSON`));
+          }
+          if (res.statusCode === 200 && j.ok === true && typeof j.text === 'string') {
+            return done({
+              ok: true,
+              ms: Date.now() - t0,
+              path: String(j.path ?? ''),
+              kind: String(j.kind ?? ''),
+              ...(typeof j.blockKind === 'string' ? { blockKind: j.blockKind } : {}),
+              status: String(j.status ?? ''),
+              notes: Array.isArray(j.notes)
+                ? j.notes.filter((n): n is string => typeof n === 'string').slice(0, 10)
+                : [],
+              truncated: j.truncated === true,
+              text: j.text,
+              ...(Number.isInteger(j.startLine) ? { startLine: j.startLine as number } : {}),
+              ...(Number.isInteger(j.endLine) ? { endLine: j.endLine as number } : {}),
+            });
+          }
+          done(
+            fail(
+              res.statusCode === 404 ? 'not-found' : 'seeker-error',
+              String(j.error ?? `Seeker answered ${res.statusCode}`).slice(0, 300),
+            ),
+          );
+        });
+      },
+    );
     const timer = setTimeout(() => {
       req.destroy();
       done(fail('timeout', `no answer within ${Math.round(deadlineMs / 1000)}s`));
@@ -114,10 +133,20 @@ export async function handleWikiRead(content: Record<string, unknown>, session: 
   const outcome: ReadOutcome = !projected?.enabled
     ? { ok: false, ms: 0, error: { code: 'forbidden', message: 'this agent group may not read the vault' } }
     : !allow(session.id)
-      ? { ok: false, ms: 0, error: { code: 'rate-limited', message: `at most ${RATE.perMinute} reads a minute; wait a little` } }
+      ? {
+          ok: false,
+          ms: 0,
+          error: { code: 'rate-limited', message: `at most ${RATE.perMinute} reads a minute; wait a little` },
+        }
       : await callSeekerRead(process.env.HIVE_SEEKER_SOCKET, content.path);
   // Metadata only: never the path asked for or the text read (names and content can be sensitive).
-  log.info('wiki read', { agentGroupId: session.agent_group_id, sessionId: session.id, ok: outcome.ok, ms: outcome.ms, code: outcome.error?.code });
+  log.info('wiki read', {
+    agentGroupId: session.agent_group_id,
+    sessionId: session.id,
+    ok: outcome.ok,
+    ms: outcome.ms,
+    code: outcome.error?.code,
+  });
   await writeSessionMessage(session.agent_group_id, session.id, {
     id: `wiki-resp-${requestId}`,
     kind: 'system',

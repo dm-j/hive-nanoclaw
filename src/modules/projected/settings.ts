@@ -15,7 +15,14 @@ export interface ProjectedSettings {
   briefDeadlineMs: number;
 }
 
-export const DEFAULTS: ProjectedSettings = { n: 12, cueTurns: 5, keep: 3, retention: 'window', ttlMs: 180_000, briefDeadlineMs: 25_000 };
+export const DEFAULTS: ProjectedSettings = {
+  n: 12,
+  cueTurns: 5,
+  keep: 3,
+  retention: 'window',
+  ttlMs: 180_000,
+  briefDeadlineMs: 25_000,
+};
 
 const INT_BOUNDS: Record<'n' | 'cueTurns' | 'keep' | 'ttlMs' | 'briefDeadlineMs', [number, number]> = {
   n: [2, 100],
@@ -31,11 +38,16 @@ export function resolveSettings(partial: Record<string, unknown> | undefined): P
   for (const key of Object.keys(partial ?? {})) if (!(key in DEFAULTS)) throw new Error(`unknown setting "${key}"`);
   for (const [key, [lo, hi]] of Object.entries(INT_BOUNDS)) {
     const v = merged[key];
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new Error(`${key} must be an integer from ${lo} to ${hi}`);
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi)
+      throw new Error(`${key} must be an integer from ${lo} to ${hi}`);
   }
-  if (merged.retention !== 'count' && merged.retention !== 'window') throw new Error('retention must be "count" or "window"');
+  if (merged.retention !== 'count' && merged.retention !== 'window')
+    throw new Error('retention must be "count" or "window"');
   const s = merged as unknown as ProjectedSettings;
-  if (s.n < s.cueTurns) throw new Error(`n (${s.n}) must be at least cueTurns (${s.cueTurns}): the responder has to see what the briefer saw`);
+  if (s.n < s.cueTurns)
+    throw new Error(
+      `n (${s.n}) must be at least cueTurns (${s.cueTurns}): the responder has to see what the briefer saw`,
+    );
   return s;
 }
 
@@ -45,7 +57,10 @@ export interface ProjectedRow {
 }
 
 export async function getProjected(agentGroupId: string): Promise<ProjectedRow | null> {
-  const row = await getDb().get<{ enabled: number; settings: string }>('SELECT enabled, settings FROM projected_settings WHERE agent_group_id = ?', agentGroupId);
+  const row = await getDb().get<{ enabled: number; settings: string }>(
+    'SELECT enabled, settings FROM projected_settings WHERE agent_group_id = ?',
+    agentGroupId,
+  );
   if (!row) return null;
   let parsed: Record<string, unknown> = {};
   try {
@@ -64,7 +79,11 @@ export async function isProjectedEnabled(agentGroupId: string): Promise<boolean>
   return (await getProjected(agentGroupId))?.enabled === true;
 }
 
-export async function setProjected(agentGroupId: string, enabled: boolean, partial?: Record<string, unknown>): Promise<ProjectedRow> {
+export async function setProjected(
+  agentGroupId: string,
+  enabled: boolean,
+  partial?: Record<string, unknown>,
+): Promise<ProjectedRow> {
   const existing = await getProjected(agentGroupId);
   const settings = resolveSettings({ ...(existing?.settings ?? {}), ...(partial ?? {}) });
   await getDb().run(

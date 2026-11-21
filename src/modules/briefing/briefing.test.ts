@@ -19,7 +19,9 @@ async function seeker(handler: (body: any, res: http.ServerResponse) => void): P
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c) => chunks.push(c));
-    req.on('end', () => handler({ url: req.url, method: req.method, body: JSON.parse(Buffer.concat(chunks).toString()) }, res));
+    req.on('end', () =>
+      handler({ url: req.url, method: req.method, body: JSON.parse(Buffer.concat(chunks).toString()) }, res),
+    );
   });
   await new Promise<void>((r) => server!.listen(sock, r));
   return sock;
@@ -81,7 +83,12 @@ describe('handleBriefRequest', () => {
     expect(call[1]).toBe('s1');
     const msg = call[2] as any;
     expect(msg.trigger).toBe(false);
-    expect(JSON.parse(msg.content)).toMatchObject({ type: 'brief_response', requestId: 'brief-1', ok: true, markdown: 'B' });
+    expect(JSON.parse(msg.content)).toMatchObject({
+      type: 'brief_response',
+      requestId: 'brief-1',
+      ok: true,
+      markdown: 'B',
+    });
     expect(msg.content).toContain('"requestId":"brief-1"'); // what the container's response lookup matches
   });
   it('refuses a group that is not projected, and says so', async () => {
@@ -95,6 +102,8 @@ describe('handleBriefRequest', () => {
     await handleBriefRequest({ requestId: '../x', turns: 'hi' }, session);
     expect(writeSessionMessage).not.toHaveBeenCalled();
     await handleBriefRequest({ requestId: 'brief-2', turns: 'hi' }, session);
-    expect(JSON.parse((vi.mocked(writeSessionMessage).mock.calls[0][2] as any).content).error.code).toBe('not-configured');
+    expect(JSON.parse((vi.mocked(writeSessionMessage).mock.calls[0][2] as any).content).error.code).toBe(
+      'not-configured',
+    );
   });
 });

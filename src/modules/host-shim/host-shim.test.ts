@@ -73,8 +73,7 @@ describe('ceiling', () => {
 });
 
 describe('effective set', () => {
-  const pool = (ids: string[]) =>
-    new Map(ids.map((id) => [id, { id, abs: `/p/${id}`, sha256: 'x'.repeat(64) }]));
+  const pool = (ids: string[]) => new Map(ids.map((id) => [id, { id, abs: `/p/${id}`, sha256: 'x'.repeat(64) }]));
 
   it('is grants within the ceiling that exist, sorted by tool name whatever the grant order', () => {
     const grants = ['notes/write', 'calendar/add', 'notes/read'].map((shimId) => ({ shimId, env: {} }));
@@ -86,8 +85,12 @@ describe('effective set', () => {
 
   it('drops what is not in the pool or the ceiling, and a tool-name collision', () => {
     const grants = ['a/b', 'a/c', 'a/b_c', 'a_b/c', 'ghost/x'].map((shimId) => ({ shimId, env: {} }));
-    const r = effectiveShims(grants, pool(['a/b', 'a/c', 'a/b_c', 'a_b/c']), new Set(['a/b', 'a/b_c', 'a_b/c', 'ghost/x']));
-    expect(r.active.map((s) => s.id)).toEqual(['a/b', 'a/b_c']);   // a/b_c sorts first and keeps the name a_b_c
+    const r = effectiveShims(
+      grants,
+      pool(['a/b', 'a/c', 'a/b_c', 'a_b/c']),
+      new Set(['a/b', 'a/b_c', 'a_b/c', 'ghost/x']),
+    );
+    expect(r.active.map((s) => s.id)).toEqual(['a/b', 'a/b_c']); // a/b_c sorts first and keeps the name a_b_c
     expect(Object.fromEntries(r.dropped.map((d) => [d.shimId, d.reason]))).toEqual({
       'a/c': 'not-in-ceiling',
       'a_b/c': 'tool-name-collision',
@@ -100,7 +103,12 @@ describe('effective set', () => {
 describe('manifest determinism (prompt-cache stability)', () => {
   const entry = (id: string) => ({ id, abs: `/p/${id}`, sha256: 'y'.repeat(64), toolName: toolNameFor(id), env: {} });
   const helpA = parseHelp(HELP)!;
-  const helpB = parseHelp(JSON.stringify({ inputSchema: { properties: { city: { type: 'string' } }, required: ['city'], type: 'object' }, description: 'Use when the user asks for the weather in a city' }))!;
+  const helpB = parseHelp(
+    JSON.stringify({
+      inputSchema: { properties: { city: { type: 'string' } }, required: ['city'], type: 'object' },
+      description: 'Use when the user asks for the weather in a city',
+    }),
+  )!;
 
   it('normalises description whitespace and schema key order', () => {
     expect(helpA).toEqual(helpB);
@@ -123,18 +131,28 @@ describe('manifest determinism (prompt-cache stability)', () => {
   });
 
   it('rejects unusable self-descriptions', () => {
-    for (const bad of ['', 'not json', '{}', JSON.stringify({ description: 'x' }), JSON.stringify({ description: 'x', inputSchema: { type: 'array' } })])
+    for (const bad of [
+      '',
+      'not json',
+      '{}',
+      JSON.stringify({ description: 'x' }),
+      JSON.stringify({ description: 'x', inputSchema: { type: 'array' } }),
+    ])
       expect(parseHelp(bad)).toBeNull();
     expect(genericHelp('a/b').inputSchema.type).toBe('object');
   });
 
   it('a script that describes itself differently each run still yields one schema: help is cached by content and env', async () => {
     const counter = path.join(root, 'count');
-    const p = shim('w', 'now.sh', `#!/bin/sh
+    const p = shim(
+      'w',
+      'now.sh',
+      `#!/bin/sh
 case "$1" in --help)
   n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}
   echo '{"description":"call number '$n'","inputSchema":{"type":"object"}}'; exit 0;; esac
-`);
+`,
+    );
     const e = { ...entry('w/now'), abs: p, sha256: 'c'.repeat(64) };
     const state = path.join(root, 'state', 'g');
     const first = await helpFor(e, root, state);

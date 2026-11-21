@@ -43,7 +43,10 @@ registerProviderContainerConfig('pi', (ctx) => {
   const debug = ctx.hostEnv.NANOCLAW_DEBUG_INFERENCE?.trim() || fromFile.NANOCLAW_DEBUG_INFERENCE?.trim();
   if (debug === '1') {
     env.NANOCLAW_DEBUG_INFERENCE_DIR = DEBUG_INFERENCE_DIR;
-    log.warn('DEBUG: inference traffic capture is ON for this session; conversation content is written to the session directory', { sessionDir: ctx.sessionDir });
+    log.warn(
+      'DEBUG: inference traffic capture is ON for this session; conversation content is written to the session directory',
+      { sessionDir: ctx.sessionDir },
+    );
   }
   return { env };
 });

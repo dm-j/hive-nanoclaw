@@ -39,11 +39,30 @@ describe('callSeekerRead', () => {
     let got = '';
     const sock = await seeker((url, res) => {
       got = url;
-      json(res, 200, { ok: true, path: 'Chen.md', kind: 'block', blockKind: 'paragraph', status: 'active', notes: ['n'], truncated: false, text: 'Scan on 3 Dec', startLine: 4, endLine: 4, extra: 'dropped' });
+      json(res, 200, {
+        ok: true,
+        path: 'Chen.md',
+        kind: 'block',
+        blockKind: 'paragraph',
+        status: 'active',
+        notes: ['n'],
+        truncated: false,
+        text: 'Scan on 3 Dec',
+        startLine: 4,
+        endLine: 4,
+        extra: 'dropped',
+      });
     });
     const o = await callSeekerRead(sock, '[[Chen#^a1]]');
     expect(got).toBe('/v1/read?link=%5B%5BChen%23%5Ea1%5D%5D');
-    expect(o).toMatchObject({ ok: true, path: 'Chen.md', kind: 'block', text: 'Scan on 3 Dec', startLine: 4, endLine: 4 });
+    expect(o).toMatchObject({
+      ok: true,
+      path: 'Chen.md',
+      kind: 'block',
+      text: 'Scan on 3 Dec',
+      startLine: 4,
+      endLine: 4,
+    });
     expect(o).not.toHaveProperty('extra');
   });
   it('maps failures to codes and never throws', async () => {
@@ -71,7 +90,19 @@ describe('rate limit', () => {
 
 describe('handleWikiRead', () => {
   it('answers a projected session with a wiki_read_response carrying the request id', async () => {
-    process.env.HIVE_SEEKER_SOCKET = await seeker((_u, res) => json(res, 200, { ok: true, path: 'A.md', kind: 'note', status: 'active', notes: [], truncated: false, text: 'T', startLine: 1, endLine: 1 }));
+    process.env.HIVE_SEEKER_SOCKET = await seeker((_u, res) =>
+      json(res, 200, {
+        ok: true,
+        path: 'A.md',
+        kind: 'note',
+        status: 'active',
+        notes: [],
+        truncated: false,
+        text: 'T',
+        startLine: 1,
+        endLine: 1,
+      }),
+    );
     await handleWikiRead({ requestId: 'wiki-1', path: 'A' }, session('hw1'));
     const m = (writeSessionMessage as any).mock.calls[0][2];
     expect(m.id).toBe('wiki-resp-wiki-1');
@@ -82,7 +113,10 @@ describe('handleWikiRead', () => {
   it('refuses a group that is not projected, without calling the Seeker', async () => {
     projectedRow.value = { enabled: false, settings: {} };
     let called = false;
-    process.env.HIVE_SEEKER_SOCKET = await seeker((_u, res) => { called = true; json(res, 200, { ok: true, text: 'x' }); });
+    process.env.HIVE_SEEKER_SOCKET = await seeker((_u, res) => {
+      called = true;
+      json(res, 200, { ok: true, text: 'x' });
+    });
     await handleWikiRead({ requestId: 'wiki-2', path: 'A' }, session('hw2'));
     expect(JSON.parse((writeSessionMessage as any).mock.calls[0][2].content).error.code).toBe('forbidden');
     expect(called).toBe(false);

@@ -76,7 +76,11 @@ export const genericHelp = (shimId: string): Help => ({
 });
 
 /** The cached self-description for this exact script and env, or run `--help` once and cache it. */
-export async function helpFor(shim: ActiveShim, root: string, stateDir: string): Promise<{ help: Help; fromCache: boolean; usable: boolean }> {
+export async function helpFor(
+  shim: ActiveShim,
+  root: string,
+  stateDir: string,
+): Promise<{ help: Help; fromCache: boolean; usable: boolean }> {
   const key = sha256(`${shim.sha256}\n${canonicalJson(shim.env)}`);
   const cacheFile = path.join(root, 'state', '_help-cache', `${key}.json`);
   try {
@@ -85,7 +89,11 @@ export async function helpFor(shim: ActiveShim, root: string, stateDir: string):
   } catch {
     /* no cache yet */
   }
-  const res = await runScript(shim.abs, ['--help'], { env: shimEnv(stateDir, shim.env), cwd: stateDir, timeoutMs: 3000 });
+  const res = await runScript(shim.abs, ['--help'], {
+    env: shimEnv(stateDir, shim.env),
+    cwd: stateDir,
+    timeoutMs: 3000,
+  });
   const help = res.ok ? parseHelp(res.stdout) : null;
   if (!help) return { help: genericHelp(shim.id), fromCache: false, usable: false };
   fs.mkdirSync(path.dirname(cacheFile), { recursive: true });

@@ -18,7 +18,13 @@ import { addGrant, listGrants, removeGrant } from './grants.js';
 import { MANIFEST_FILE, prepareShims } from './prepare.js';
 import { runSpawnPrepare } from '../../spawn-prepare.js';
 
-const group = { id: 'ag-1', name: 'Agent', folder: 'agent-one', agent_provider: null, created_at: new Date().toISOString() };
+const group = {
+  id: 'ag-1',
+  name: 'Agent',
+  folder: 'agent-one',
+  agent_provider: null,
+  created_at: new Date().toISOString(),
+};
 const session = { id: 'sess-1', agent_group_id: 'ag-1' } as never;
 let root: string;
 
@@ -69,7 +75,12 @@ describe('grants and calls', () => {
 
   it('rejects malformed requests without running anything', async () => {
     await addGrant('ag-1', 'weather/current', {}, null);
-    for (const [id, a] of [['../etc/passwd', '{}'], ['weather/current', 'not json'], ['weather/current', '[1]'], ['weather/current', 'x'.repeat(200_000)]] as const)
+    for (const [id, a] of [
+      ['../etc/passwd', '{}'],
+      ['weather/current', 'not json'],
+      ['weather/current', '[1]'],
+      ['weather/current', 'x'.repeat(200_000)],
+    ] as const)
       expect((await callShim('ag-1', id, a)).error?.code).toBe('invalid-args');
   });
 
@@ -81,7 +92,8 @@ describe('grants and calls', () => {
 });
 
 describe('spawn-time manifest', () => {
-  const manifestOf = () => JSON.parse(fs.readFileSync(path.join(TEST_DIR, 'v2-sessions', 'ag-1', 'sess-1', MANIFEST_FILE), 'utf8'));
+  const manifestOf = () =>
+    JSON.parse(fs.readFileSync(path.join(TEST_DIR, 'v2-sessions', 'ag-1', 'sess-1', MANIFEST_FILE), 'utf8'));
 
   it('lists granted shims sorted by tool name, with their descriptions, identically on every spawn', async () => {
     await addGrant('ag-1', 'weather/current', {}, null);
@@ -123,14 +135,34 @@ describe('who can change grants', () => {
 
   it('the host can grant, list and revoke', async () => {
     const host = { caller: 'host' as const };
-    const grant = await dispatch({ id: '1', command: 'shims-grant', args: { group: 'agent-one', shim: 'weather/current', env: '{"A":"b"}' } }, host as never);
+    const grant = await dispatch(
+      { id: '1', command: 'shims-grant', args: { group: 'agent-one', shim: 'weather/current', env: '{"A":"b"}' } },
+      host as never,
+    );
     expect(grant.ok).toBe(true);
     const list = await dispatch({ id: '2', command: 'shims-list', args: { group: 'agent-one' } }, host as never);
     expect(list).toMatchObject({ ok: true, data: [{ shim_id: 'weather/current', state: 'active', env_keys: ['A'] }] });
-    const bad = await dispatch({ id: '3', command: 'shims-grant', args: { group: 'agent-one', shim: 'ghost/none' } }, host as never);
+    const bad = await dispatch(
+      { id: '3', command: 'shims-grant', args: { group: 'agent-one', shim: 'ghost/none' } },
+      host as never,
+    );
     expect(bad.ok).toBe(false);
-    expect((await dispatch({ id: '4', command: 'shims-grant', args: { group: 'agent-one', shim: 'weather/current', env: '{"PATH":"/x"}' } }, host as never)).ok).toBe(false);
-    const rev = await dispatch({ id: '5', command: 'shims-revoke', args: { group: 'agent-one', shim: 'weather/current' } }, host as never);
+    expect(
+      (
+        await dispatch(
+          {
+            id: '4',
+            command: 'shims-grant',
+            args: { group: 'agent-one', shim: 'weather/current', env: '{"PATH":"/x"}' },
+          },
+          host as never,
+        )
+      ).ok,
+    ).toBe(false);
+    const rev = await dispatch(
+      { id: '5', command: 'shims-revoke', args: { group: 'agent-one', shim: 'weather/current' } },
+      host as never,
+    );
     expect(rev.ok).toBe(true);
     expect(await listGrants('ag-1')).toEqual([]);
   });

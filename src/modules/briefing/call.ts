@@ -30,14 +30,29 @@ export interface BriefInput {
 }
 
 /** POST /v1/brief on the Seeker socket. Never throws: every failure is an outcome. */
-export async function callSeeker(socketPath: string | undefined, input: BriefInput, deadlineMs: number = DEFAULT_DEADLINE_MS): Promise<BriefOutcome> {
+export async function callSeeker(
+  socketPath: string | undefined,
+  input: BriefInput,
+  deadlineMs: number = DEFAULT_DEADLINE_MS,
+): Promise<BriefOutcome> {
   const t0 = Date.now();
-  const fail = (code: string, message: string): BriefOutcome => ({ ok: false, ms: Date.now() - t0, error: { code, message } });
+  const fail = (code: string, message: string): BriefOutcome => ({
+    ok: false,
+    ms: Date.now() - t0,
+    error: { code, message },
+  });
   if (!socketPath) return fail('not-configured', 'no Seeker socket is configured on this host (HIVE_SEEKER_SOCKET)');
-  if (typeof input.turns !== 'string' || input.turns.trim() === '') return fail('invalid-args', 'turns must be a non-empty string');
-  if (input.briefings !== undefined && typeof input.briefings !== 'string') return fail('invalid-args', 'briefings must be a string');
+  if (typeof input.turns !== 'string' || input.turns.trim() === '')
+    return fail('invalid-args', 'turns must be a non-empty string');
+  if (input.briefings !== undefined && typeof input.briefings !== 'string')
+    return fail('invalid-args', 'briefings must be a string');
   if (input.hint !== undefined && typeof input.hint !== 'string') return fail('invalid-args', 'hint must be a string');
-  if (input.turns.length + (input.briefings as string | undefined ?? '').length + (input.hint as string | undefined ?? '').length > MAX_CONTEXT_CHARS)
+  if (
+    input.turns.length +
+      ((input.briefings as string | undefined) ?? '').length +
+      ((input.hint as string | undefined) ?? '').length >
+    MAX_CONTEXT_CHARS
+  )
     return fail('too-large', `context exceeds ${MAX_CONTEXT_CHARS} characters`);
   const body = JSON.stringify({ turns: input.turns, briefings: input.briefings ?? '', hint: input.hint });
 
@@ -50,7 +65,12 @@ export async function callSeeker(socketPath: string | undefined, input: BriefInp
       resolve(o);
     };
     const req = http.request(
-      { socketPath, path: '/v1/brief', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } },
+      {
+        socketPath,
+        path: '/v1/brief',
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      },
       (res) => {
         const chunks: Buffer[] = [];
         let size = 0;
@@ -68,7 +88,8 @@ export async function callSeeker(socketPath: string | undefined, input: BriefInp
           } catch {
             return done(fail('bad-response', `Seeker answered ${res.statusCode} with something that is not JSON`));
           }
-          if (res.statusCode === 200 && json.ok && typeof json.markdown === 'string' && json.markdown.trim()) return done({ ok: true, markdown: json.markdown, ms: Date.now() - t0 });
+          if (res.statusCode === 200 && json.ok && typeof json.markdown === 'string' && json.markdown.trim())
+            return done({ ok: true, markdown: json.markdown, ms: Date.now() - t0 });
           const code = res.statusCode === 429 ? 'busy' : res.statusCode === 422 ? 'no-briefing' : 'seeker-error';
           done(fail(code, String(json.error ?? `Seeker answered ${res.statusCode}`).slice(0, 300)));
         });
@@ -93,9 +114,19 @@ export async function handleBriefRequest(content: Record<string, unknown>, sessi
   const projected = await getProjected(session.agent_group_id);
   const outcome: BriefOutcome = !projected?.enabled
     ? { ok: false, ms: 0, error: { code: 'forbidden', message: 'this agent group is not a projected session' } }
-    : await callSeeker(process.env.HIVE_SEEKER_SOCKET, { turns: content.turns, briefings: content.briefings, hint: content.hint }, projected.settings.briefDeadlineMs);
+    : await callSeeker(
+        process.env.HIVE_SEEKER_SOCKET,
+        { turns: content.turns, briefings: content.briefings, hint: content.hint },
+        projected.settings.briefDeadlineMs,
+      );
   // Metadata only: never the conversation or the briefing.
-  log.info('briefing', { agentGroupId: session.agent_group_id, sessionId: session.id, ok: outcome.ok, ms: outcome.ms, code: outcome.error?.code });
+  log.info('briefing', {
+    agentGroupId: session.agent_group_id,
+    sessionId: session.id,
+    ok: outcome.ok,
+    ms: outcome.ms,
+    code: outcome.error?.code,
+  });
   await writeSessionMessage(session.agent_group_id, session.id, {
     id: `brief-resp-${requestId}`,
     kind: 'system',

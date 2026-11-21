@@ -22,7 +22,8 @@ export const SPAWN_PREPARE_BUDGET_MS = 15_000;
 const prepares: Array<{ name: string; fn: SpawnPrepare }> = [];
 
 export function registerSpawnPrepare(name: string, fn: SpawnPrepare): void {
-  if (!/^[a-z][a-z0-9-]{0,39}$/.test(name)) throw new Error(`Spawn-prepare name must be lowercase letters, digits and dashes: ${name}`);
+  if (!/^[a-z][a-z0-9-]{0,39}$/.test(name))
+    throw new Error(`Spawn-prepare name must be lowercase letters, digits and dashes: ${name}`);
   if (prepares.some((p) => p.name === name)) throw new Error(`Spawn-prepare registered twice: ${name}`);
   prepares.push({ name, fn });
 }
@@ -34,7 +35,10 @@ export async function runSpawnPrepare(input: SpawnPrepareInput): Promise<void> {
       await Promise.race([
         fn(input),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`exceeded ${SPAWN_PREPARE_BUDGET_MS} ms`)), SPAWN_PREPARE_BUDGET_MS);
+          timer = setTimeout(
+            () => reject(new Error(`exceeded ${SPAWN_PREPARE_BUDGET_MS} ms`)),
+            SPAWN_PREPARE_BUDGET_MS,
+          );
         }),
       ]);
     } catch (err) {

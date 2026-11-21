@@ -43,9 +43,27 @@ beforeEach(async () => {
     { mode: 0o755 },
   );
   await runMigrations(await initTestDb());
-  await createAgentGroup({ id: 'ag-1', name: 'Computation', folder: 'computation', agent_provider: null, created_at: now() });
-  await createMessagingGroup({ id: 'mg-1', channel_type: 'telegram', platform_id: 'telegram:1', name: 'c', is_group: 0, unknown_sender_policy: 'public', created_at: now() });
-  setDeliveryAdapter({ async deliver() { return 'x'; } });
+  await createAgentGroup({
+    id: 'ag-1',
+    name: 'Computation',
+    folder: 'computation',
+    agent_provider: null,
+    created_at: now(),
+  });
+  await createMessagingGroup({
+    id: 'mg-1',
+    channel_type: 'telegram',
+    platform_id: 'telegram:1',
+    name: 'c',
+    is_group: 0,
+    unknown_sender_policy: 'public',
+    created_at: now(),
+  });
+  setDeliveryAdapter({
+    async deliver() {
+      return 'x';
+    },
+  });
 });
 afterEach(async () => {
   delete process.env.NANOCLAW_SHIMS_DIR;
@@ -63,10 +81,16 @@ function request(agentGroupId: string, sessionId: string, requestId: string, shi
   db.close();
 }
 
-function answer(agentGroupId: string, sessionId: string, requestId: string): { ok: boolean; data?: { stdout: string }; error?: { code: string } } | null {
+function answer(
+  agentGroupId: string,
+  sessionId: string,
+  requestId: string,
+): { ok: boolean; data?: { stdout: string }; error?: { code: string } } | null {
   const db = new Database(inboundDbPath(agentGroupId, sessionId), { readonly: true });
   // the same lookup the container uses
-  const row = db.prepare("SELECT content FROM messages_in WHERE status = 'pending' AND content LIKE ?").get(`%"requestId":"${requestId}"%`) as { content: string } | undefined;
+  const row = db
+    .prepare("SELECT content FROM messages_in WHERE status = 'pending' AND content LIKE ?")
+    .get(`%"requestId":"${requestId}"%`) as { content: string } | undefined;
   db.close();
   return row ? JSON.parse(row.content) : null;
 }
@@ -77,7 +101,11 @@ describe('shim_exec through the delivery loop', () => {
     await addGrant('ag-1', 'math/double', {}, null);
     request('ag-1', session.id, 'shim-1', 'math/double', '{"n":21}');
     await deliverSessionMessages(session);
-    expect(answer('ag-1', session.id, 'shim-1')).toMatchObject({ type: 'shim_response', ok: true, data: { exitCode: 0, stdout: '42\n' } });
+    expect(answer('ag-1', session.id, 'shim-1')).toMatchObject({
+      type: 'shim_response',
+      ok: true,
+      data: { exitCode: 0, stdout: '42\n' },
+    });
   });
 
   it('answers a call that is not granted, and one after revocation, with a refusal', async () => {

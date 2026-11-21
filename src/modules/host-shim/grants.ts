@@ -19,7 +19,12 @@ export function parseEnv(text: string): Record<string, string> {
   }
 }
 
-export async function addGrant(agentGroupId: string, shimId: string, env: Record<string, string>, by: string | null): Promise<void> {
+export async function addGrant(
+  agentGroupId: string,
+  shimId: string,
+  env: Record<string, string>,
+  by: string | null,
+): Promise<void> {
   await getDb().run(
     `INSERT INTO shim_grants (agent_group_id, shim_id, env, granted_by, granted_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (agent_group_id, shim_id) DO UPDATE SET env = excluded.env, granted_by = excluded.granted_by, granted_at = excluded.granted_at`,

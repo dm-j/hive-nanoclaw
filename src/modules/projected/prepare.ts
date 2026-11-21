@@ -18,9 +18,18 @@ export async function prepareProjected({ agentGroup, session }: SpawnPrepareInpu
     fs.rmSync(file, { force: true }); // a stale file must never keep a disabled group projected
     return;
   }
-  const body = { version: 1, settings: row.settings, timezone: await resolveGroupTimezone(agentGroup.id), assistantName: agentGroup.name };
+  const body = {
+    version: 1,
+    settings: row.settings,
+    timezone: await resolveGroupTimezone(agentGroup.id),
+    assistantName: agentGroup.name,
+  };
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(body, null, 2));
   fs.renameSync(tmp, file);
-  log.info('projected session settings written', { agentGroupId: agentGroup.id, sessionId: session.id, ...row.settings });
+  log.info('projected session settings written', {
+    agentGroupId: agentGroup.id,
+    sessionId: session.id,
+    ...row.settings,
+  });
 }

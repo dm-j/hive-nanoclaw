@@ -46,7 +46,16 @@ export async function callShim(agentGroupId: string, shimId: unknown, argsJson: 
     timeoutMs: help.timeoutMs,
     stdin: args,
   });
-  return { ok: true, data: { exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr, timedOut: res.timedOut, truncated: res.truncated } };
+  return {
+    ok: true,
+    data: {
+      exitCode: res.exitCode,
+      stdout: res.stdout,
+      stderr: res.stderr,
+      timedOut: res.timedOut,
+      truncated: res.truncated,
+    },
+  };
 }
 
 export async function handleShimExec(content: Record<string, unknown>, session: Session): Promise<void> {
@@ -57,7 +66,13 @@ export async function handleShimExec(content: Record<string, unknown>, session: 
   }
   const outcome = await callShim(session.agent_group_id, content.shimId, content.args);
   // Metadata only: never the arguments or the output.
-  log.info('shim call', { agentGroupId: session.agent_group_id, sessionId: session.id, shimId: content.shimId, ok: outcome.ok, exitCode: outcome.data?.exitCode });
+  log.info('shim call', {
+    agentGroupId: session.agent_group_id,
+    sessionId: session.id,
+    shimId: content.shimId,
+    ok: outcome.ok,
+    exitCode: outcome.data?.exitCode,
+  });
   await writeSessionMessage(session.agent_group_id, session.id, {
     id: `shim-resp-${requestId}`,
     kind: 'system',

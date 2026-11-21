@@ -76,7 +76,11 @@ export function discoverPool(root: string = shimsRoot()): Pool {
         continue;
       }
       seen.set(id, [...(seen.get(id) ?? []), file]);
-      entries.set(id, { id, abs: real, sha256: crypto.createHash('sha256').update(fs.readFileSync(real)).digest('hex') });
+      entries.set(id, {
+        id,
+        abs: real,
+        sha256: crypto.createHash('sha256').update(fs.readFileSync(real)).digest('hex'),
+      });
     }
   }
   for (const [id, files] of seen) {

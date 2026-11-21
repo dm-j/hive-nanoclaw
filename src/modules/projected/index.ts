@@ -48,20 +48,31 @@ registerResource({
   customOperations: {
     show: {
       access: 'open',
-      description: 'Show a group\'s projected settings. --group <id or folder>',
+      description: "Show a group's projected settings. --group <id or folder>",
       handler: async (args) => {
         const g = await groupFrom(args);
         const row = await getProjected(g.id);
-        return { agent_group_id: g.id, enabled: row?.enabled ?? false, settings: row?.settings ?? DEFAULTS, configured: !!row };
+        return {
+          agent_group_id: g.id,
+          enabled: row?.enabled ?? false,
+          settings: row?.settings ?? DEFAULTS,
+          configured: !!row,
+        };
       },
     },
     enable: {
       access: 'approval',
-      description: 'Make a group projected, optionally changing settings: --group <id> [--n 12] [--cueTurns 5] [--keep 3] [--retention window|count] [--ttlMs 180000] [--briefDeadlineMs 25000].',
+      description:
+        'Make a group projected, optionally changing settings: --group <id> [--n 12] [--cueTurns 5] [--keep 3] [--retention window|count] [--ttlMs 180000] [--briefDeadlineMs 25000].',
       handler: async (args) => {
         const g = await groupFrom(args);
         const row = await setProjected(g.id, true, settingsFromArgs(args));
-        return { agent_group_id: g.id, enabled: true, settings: row.settings, note: 'takes effect when the container next starts; the group must use provider "pi"' };
+        return {
+          agent_group_id: g.id,
+          enabled: true,
+          settings: row.settings,
+          note: 'takes effect when the container next starts; the group must use provider "pi"',
+        };
       },
     },
     disable: {

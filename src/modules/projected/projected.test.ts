@@ -17,10 +17,17 @@ import { sessionDir } from '../../session-manager.js';
 
 describe('resolveSettings', () => {
   it('defaults are the agreed numbers', () => {
-    expect(DEFAULTS).toMatchObject({ n: 12, cueTurns: 5, keep: 3, retention: 'window', ttlMs: 180000, briefDeadlineMs: 25000 });
+    expect(DEFAULTS).toMatchObject({
+      n: 12,
+      cueTurns: 5,
+      keep: 3,
+      retention: 'window',
+      ttlMs: 180000,
+      briefDeadlineMs: 25000,
+    });
     expect(resolveSettings(undefined)).toEqual(DEFAULTS);
   });
-  it('refuses a tail smaller than the briefer\'s cue, unknown keys and out-of-range values', () => {
+  it("refuses a tail smaller than the briefer's cue, unknown keys and out-of-range values", () => {
     expect(() => resolveSettings({ n: 4 })).toThrow(/at least cueTurns/);
     expect(() => resolveSettings({ n: 12, cueTurns: 13 })).toThrow(/at least cueTurns/);
     expect(() => resolveSettings({ bogus: 1 })).toThrow(/unknown setting/);
@@ -35,7 +42,13 @@ describe('projected settings in the DB', () => {
     fs.rmSync(DIR, { recursive: true, force: true });
     fs.mkdirSync(DIR, { recursive: true });
     await runMigrations(await initTestDb());
-    await createAgentGroup({ id: 'ag-1', name: 'Lumen', folder: 'lumen', agent_provider: 'pi', created_at: new Date().toISOString() });
+    await createAgentGroup({
+      id: 'ag-1',
+      name: 'Lumen',
+      folder: 'lumen',
+      agent_provider: 'pi',
+      created_at: new Date().toISOString(),
+    });
   });
   afterEach(async () => {
     await closeDb();
