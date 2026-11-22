@@ -77,7 +77,12 @@ export async function runNcl(argv: string[], signal?: AbortSignal): Promise<stri
 
 export const NCL_TOOL_DESCRIPTION =
   "Run a NanoClaw admin command, exactly like the `ncl` command line. Pass the words as `argv`, e.g. [\"help\"], " +
-  "[\"groups\",\"get\"], [\"tasks\",\"list\",\"--json\"]. Your access is limited by your group's scope; run [\"help\"] to see what you can use.";
+  "[\"groups\",\"get\"], [\"tasks\",\"list\",\"--json\"]. Your access is limited by your group's scope; run [\"help\"] to see what you can use. " +
+  "SCHEDULING (ncl tasks create): when the task fires you wake in a NEW session that has none of this conversation. The only thing you will see is the --prompt text. " +
+  "So write --prompt as a complete, self-contained instruction to your future self: what to do, who the user is, what to say, and which destination to send it to. " +
+  "Plain text you write during a task run is NOT delivered to anyone; only the send_message tool delivers. " +
+  "For a reminder, do not write the bare word or phrase: write e.g. --prompt \"Reminder the user asked for at 12:08: use send_message to <destination> with the text 'boop'.\" " +
+  "Take <destination> from your own destinations list for the conversation you were asked in.";
 
 /** The tool as Pi takes it (same shape as the registered MCP tools). */
 export function nclPiTool(): unknown {
