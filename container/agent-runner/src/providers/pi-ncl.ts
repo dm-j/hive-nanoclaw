@@ -78,11 +78,10 @@ export async function runNcl(argv: string[], signal?: AbortSignal): Promise<stri
 export const NCL_TOOL_DESCRIPTION =
   "Run a NanoClaw admin command, exactly like the `ncl` command line. Pass the words as `argv`, e.g. [\"help\"], " +
   "[\"groups\",\"get\"], [\"tasks\",\"list\",\"--json\"]. Your access is limited by your group's scope; run [\"help\"] to see what you can use. " +
-  "SCHEDULING (ncl tasks create): when the task fires you wake in a NEW session that has none of this conversation. The only thing you will see is the --prompt text. " +
-  "So write --prompt as a complete, self-contained instruction to your future self: what to do, who the user is, what to say, and which destination to send it to. " +
-  "Plain text you write during a task run is NOT delivered to anyone; only the send_message tool delivers. " +
-  "For a reminder, do not write the bare word or phrase: write e.g. --prompt \"Reminder the user asked for at 12:08: use send_message to <destination> with the text 'boop'.\" " +
-  "Take <destination> from your own destinations list for the conversation you were asked in.";
+  "SCHEDULING (ncl tasks create): a task you create in a chat comes back to THIS conversation when it is due, as a turn from 'Scheduler', with your history (and briefing) as usual, and your reply goes where this conversation's replies go. " +
+  "So write --prompt as the instruction you will act on then, e.g. \"Tell the user: boop\". " +
+  "A task with --script, or created with --isolated, runs instead in its own NEW session that has none of this conversation: there the --prompt is all you will see, " +
+  "it must be complete (what to do, for whom), and plain text you write is NOT delivered; only the send_message tool delivers.";
 
 /** The tool as Pi takes it (same shape as the registered MCP tools). */
 export function nclPiTool(): unknown {

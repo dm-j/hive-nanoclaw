@@ -155,6 +155,7 @@ async function createTask(args: Record<string, unknown>, ctx: CallerContext) {
   });
   const { session, row } = await createScheduledTask(group, prepared, {
     originSessionId: ctx.caller === 'agent' ? ctx.sessionId : null,
+    isolated: bool(args.isolated),
   });
   return toOutput(session, row);
 }
@@ -477,6 +478,7 @@ registerResource({
       access: 'open',
       description:
         `Create a scheduled task (recurring or one-shot) in the agent group system session.\n\n` +
+        `Where it runs: a task you create in a chat comes back to that conversation when due (a turn from 'Scheduler', with the conversation's history, replying where the conversation replies), so --prompt can be a short instruction like "Tell the user: boop". A task with --script, or created with --isolated, runs in its own new session with no history: there --prompt is all the agent sees, so make it complete, and note that only the send_message tool delivers from such a run.\n\n` +
         `Requires --prompt plus EITHER --recurrence (recurring; first run derived from the cron grid) OR --process-after (one-shot, ISO 8601 or naive local). Always pass --name for a readable id.\n\n` +
         `--script contract (pre-task gate, runs BEFORE the agent wakes):\n` +
         `  bash, 30s timeout, 1MB output cap. Its LAST stdout line must be JSON:\n` +
@@ -521,6 +523,12 @@ registerResource({
           name: 'script',
           type: 'string',
           description: 'Pre-task gate script (bash) — see the --script contract above.',
+        },
+        {
+          name: 'isolated',
+          type: 'boolean',
+          description:
+            'Run the task in its own empty session instead of in the conversation it was created in (the default for a task you create in a chat, unless it has a --script). Use it for background work that should not enter the conversation.',
         },
         {
           name: 'group',

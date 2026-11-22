@@ -219,9 +219,12 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     let skipped: Array<{ id: string; reason: string }> = [];
     // MODULE-HOOK:scheduling-pre-task:start
     const { applyPreTaskScripts } = await import('./scheduling/task-script.js');
-    const preTask = await applyPreTaskScripts(normalMessages);
+    // Hive: a due task created in a chat is handed to that conversation (projected/task-forward.ts); it is handled here.
+    const { forwardDueTasks } = await import('./projected/task-forward.js');
+    const fwd = await forwardDueTasks(normalMessages);
+    const preTask = await applyPreTaskScripts(fwd.keep);
     keep = preTask.keep;
-    skipped = preTask.skipped;
+    skipped = [...fwd.forwarded, ...preTask.skipped];
     if (skipped.length > 0) {
       markScriptSkipped(skipped);
       log(`Pre-task script skipped ${skipped.length} task(s): ${skipped.map((s) => s.id).join(', ')}`);
@@ -521,9 +524,11 @@ export async function processQuery(
         let skipped: Array<{ id: string; reason: string }> = [];
         // MODULE-HOOK:scheduling-pre-task-followup:start
         const { applyPreTaskScripts } = await import('./scheduling/task-script.js');
-        const preTask = await applyPreTaskScripts(newMessages);
+        const { forwardDueTasks } = await import('./projected/task-forward.js');
+        const fwd = await forwardDueTasks(newMessages);
+        const preTask = await applyPreTaskScripts(fwd.keep);
         keep = preTask.keep;
-        skipped = preTask.skipped;
+        skipped = [...fwd.forwarded, ...preTask.skipped];
         if (skipped.length > 0) {
           markScriptSkipped(skipped);
           log(`Pre-task script skipped ${skipped.length} follow-up task(s): ${skipped.map((s) => s.id).join(', ')}`);
