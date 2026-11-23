@@ -34,7 +34,8 @@ export function turnText(seriesId: string, prompt: string): string {
 /** Decide and perform the forward. Never throws. */
 export async function forwardTask(content: Record<string, unknown>, from: Session): Promise<ForwardOutcome> {
   const { originSessionId, rowId, seriesId, prompt } = content;
-  if (typeof originSessionId !== 'string' || !SAFE_ID.test(originSessionId)) return refuse('invalid-args', 'originSessionId');
+  if (typeof originSessionId !== 'string' || !SAFE_ID.test(originSessionId))
+    return refuse('invalid-args', 'originSessionId');
   if (typeof rowId !== 'string' || !SAFE_ID.test(rowId)) return refuse('invalid-args', 'rowId');
   if (typeof seriesId !== 'string' || !SAFE_ID.test(seriesId)) return refuse('invalid-args', 'seriesId');
   if (typeof prompt !== 'string' || !prompt.trim()) return refuse('invalid-args', 'prompt must be non-empty');
@@ -44,9 +45,11 @@ export async function forwardTask(content: Record<string, unknown>, from: Sessio
 
   const origin = await getSession(originSessionId);
   if (!origin) return refuse('origin-gone', 'the origin session no longer exists');
-  if (origin.agent_group_id !== from.agent_group_id) return refuse('forbidden', 'the origin belongs to another agent group');
+  if (origin.agent_group_id !== from.agent_group_id)
+    return refuse('forbidden', 'the origin belongs to another agent group');
   if (origin.status !== 'active') return refuse('origin-closed', `the origin session is ${origin.status}`);
-  if (isTaskThread(origin.thread_id) || !origin.messaging_group_id) return refuse('origin-not-chat', 'the origin is not a conversation');
+  if (isTaskThread(origin.thread_id) || !origin.messaging_group_id)
+    return refuse('origin-not-chat', 'the origin is not a conversation');
   const mg = await getMessagingGroup(origin.messaging_group_id);
   if (!mg) return refuse('origin-not-chat', 'the origin conversation is not wired');
 
@@ -77,7 +80,12 @@ export async function handleTaskForward(content: Record<string, unknown>, sessio
   }
   const outcome = await forwardTask(content, session);
   // Metadata only: never the prompt.
-  log.info('task forward', { sessionId: session.id, origin: content.originSessionId, ok: outcome.ok, code: outcome.error?.code });
+  log.info('task forward', {
+    sessionId: session.id,
+    origin: content.originSessionId,
+    ok: outcome.ok,
+    code: outcome.error?.code,
+  });
   await writeSessionMessage(session.agent_group_id, session.id, {
     id: `task-fwd-resp-${requestId}`,
     kind: 'system',

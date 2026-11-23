@@ -6,29 +6,55 @@ vi.mock('../../db/sessions.js', () => ({
   isTaskThread: (t: string | null) => !!t && t.startsWith('system:tasks:'),
 }));
 vi.mock('../../db/messaging-groups.js', () => ({
-  getMessagingGroup: vi.fn(async (id: string) => (id === 'mg1' ? { id: 'mg1', channel_type: 'cli', platform_id: 'local' } : undefined)),
+  getMessagingGroup: vi.fn(async (id: string) =>
+    id === 'mg1' ? { id: 'mg1', channel_type: 'cli', platform_id: 'local' } : undefined,
+  ),
 }));
 vi.mock('../../session-manager.js', () => ({ writeSessionMessage: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('../../log.js', () => ({ log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), fatal: vi.fn() } }));
+vi.mock('../../log.js', () => ({
+  log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), fatal: vi.fn() },
+}));
 
 import { writeSessionMessage } from '../../session-manager.js';
 import { forwardTask, handleTaskForward, MAX_PROMPT_CHARS } from './forward.js';
 
-const taskSession = { id: 'tsess', agent_group_id: 'ag1', thread_id: 'system:tasks:boop-1', messaging_group_id: null, status: 'active' } as never;
+const taskSession = {
+  id: 'tsess',
+  agent_group_id: 'ag1',
+  thread_id: 'system:tasks:boop-1',
+  messaging_group_id: null,
+  status: 'active',
+} as never;
 const base = { originSessionId: 'osess', rowId: 'boop-1', seriesId: 'boop-1', prompt: 'say boop' };
 
 beforeEach(() => {
   vi.clearAllMocks();
   sessions.clear();
-  sessions.set('osess', { id: 'osess', agent_group_id: 'ag1', thread_id: null, messaging_group_id: 'mg1', status: 'active' });
+  sessions.set('osess', {
+    id: 'osess',
+    agent_group_id: 'ag1',
+    thread_id: null,
+    messaging_group_id: 'mg1',
+    status: 'active',
+  });
 });
 
 describe('forwardTask', () => {
   it('writes one chat turn into the origin session with its reply route', async () => {
     expect(await forwardTask(base, taskSession)).toEqual({ ok: true });
-    const [group, session, msg] = vi.mocked(writeSessionMessage).mock.calls[0] as [string, string, Record<string, unknown>];
+    const [group, session, msg] = vi.mocked(writeSessionMessage).mock.calls[0] as [
+      string,
+      string,
+      Record<string, unknown>,
+    ];
     expect([group, session]).toEqual(['ag1', 'osess']);
-    expect(msg).toMatchObject({ id: 'task-fire-boop-1', kind: 'chat', channelType: 'cli', platformId: 'local', trigger: true });
+    expect(msg).toMatchObject({
+      id: 'task-fire-boop-1',
+      kind: 'chat',
+      channelType: 'cli',
+      platformId: 'local',
+      trigger: true,
+    });
     expect(String(JSON.parse(msg.content as string).text)).toContain('say boop');
   });
   it('refuses a caller that is not a task session', async () => {
@@ -37,11 +63,29 @@ describe('forwardTask', () => {
     expect(writeSessionMessage).not.toHaveBeenCalled();
   });
   it('refuses an origin in another agent group, a closed one, a task session and a missing one', async () => {
-    sessions.set('osess', { id: 'osess', agent_group_id: 'other', thread_id: null, messaging_group_id: 'mg1', status: 'active' });
+    sessions.set('osess', {
+      id: 'osess',
+      agent_group_id: 'other',
+      thread_id: null,
+      messaging_group_id: 'mg1',
+      status: 'active',
+    });
     expect((await forwardTask(base, taskSession)).error?.code).toBe('forbidden');
-    sessions.set('osess', { id: 'osess', agent_group_id: 'ag1', thread_id: null, messaging_group_id: 'mg1', status: 'closed' });
+    sessions.set('osess', {
+      id: 'osess',
+      agent_group_id: 'ag1',
+      thread_id: null,
+      messaging_group_id: 'mg1',
+      status: 'closed',
+    });
     expect((await forwardTask(base, taskSession)).error?.code).toBe('origin-closed');
-    sessions.set('osess', { id: 'osess', agent_group_id: 'ag1', thread_id: 'system:tasks:x', messaging_group_id: null, status: 'active' });
+    sessions.set('osess', {
+      id: 'osess',
+      agent_group_id: 'ag1',
+      thread_id: 'system:tasks:x',
+      messaging_group_id: null,
+      status: 'active',
+    });
     expect((await forwardTask(base, taskSession)).error?.code).toBe('origin-not-chat');
     sessions.delete('osess');
     expect((await forwardTask(base, taskSession)).error?.code).toBe('origin-gone');
@@ -50,7 +94,9 @@ describe('forwardTask', () => {
   it('refuses bad arguments and an oversized prompt', async () => {
     expect((await forwardTask({ ...base, prompt: ' ' }, taskSession)).error?.code).toBe('invalid-args');
     expect((await forwardTask({ ...base, originSessionId: '../x y' }, taskSession)).error?.code).toBe('invalid-args');
-    expect((await forwardTask({ ...base, prompt: 'x'.repeat(MAX_PROMPT_CHARS + 1) }, taskSession)).error?.code).toBe('too-large');
+    expect((await forwardTask({ ...base, prompt: 'x'.repeat(MAX_PROMPT_CHARS + 1) }, taskSession)).error?.code).toBe(
+      'too-large',
+    );
   });
   it('treats a duplicate (same row forwarded twice) as already done', async () => {
     vi.mocked(writeSessionMessage).mockRejectedValueOnce(new Error('UNIQUE constraint failed: messages_in.id'));
