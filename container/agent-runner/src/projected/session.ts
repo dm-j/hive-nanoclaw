@@ -62,7 +62,7 @@ export class ProjectedSession {
   private pending: Turn[] = [];
 
   constructor(
-    private readonly cfg: { settings: ProjectedSettings; timezone: string; assistantName: string },
+    private readonly cfg: { settings: ProjectedSettings; timezone: string; homeTimezone?: string; assistantName: string },
     private readonly deps: SessionDeps,
   ) {}
 
@@ -104,6 +104,7 @@ export class ProjectedSession {
       systemUnits: o.systemUnits,
       toolsUnits: o.toolsUnits,
       prompt: newMessage,
+      homeTz: this.cfg.homeTimezone,
       turns: stored.turns,
       briefings: stored.briefings,
       newBriefing,

@@ -1,6 +1,7 @@
 // Spawn-time: tell the container whether this session is projected, and with what settings (projected.json in the session dir).
 import fs from 'node:fs';
 import path from 'node:path';
+import { TIMEZONE as HOME_TIMEZONE } from '../../config.js';
 import { resolveGroupTimezone } from '../../container-config.js';
 import { log } from '../../log.js';
 import { sessionDir } from '../../session-manager.js';
@@ -22,6 +23,8 @@ export async function prepareProjected({ agentGroup, session }: SpawnPrepareInpu
     version: 1,
     settings: row.settings,
     timezone: await resolveGroupTimezone(agentGroup.id),
+    // The zone the host runs in (declared per deployment). The owner's current zone above may differ from it while they travel.
+    homeTimezone: HOME_TIMEZONE,
     assistantName: agentGroup.name,
   };
   const tmp = `${file}.${process.pid}.tmp`;

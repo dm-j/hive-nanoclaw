@@ -29,3 +29,4 @@ import './host-shim/index.js';
 import './briefing/index.js';
 import './projected/index.js';
 import './task-wake/index.js';
+import './timezone/index.js';

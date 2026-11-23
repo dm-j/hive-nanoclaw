@@ -81,7 +81,9 @@ export const NCL_TOOL_DESCRIPTION =
   "SCHEDULING (ncl tasks create): a task you create in a chat comes back to THIS conversation when it is due, as a turn from 'Scheduler', with your history (and briefing) as usual, and your reply goes where this conversation's replies go. " +
   "So write --prompt as the instruction you will act on then, e.g. \"Tell the user: boop\". " +
   "A task with --script, or created with --isolated, runs instead in its own NEW session that has none of this conversation: there the --prompt is all you will see, " +
-  "it must be complete (what to do, for whom), and plain text you write is NOT delivered; only the send_message tool delivers.";
+  "it must be complete (what to do, for whom), and plain text you write is NOT delivered; only the send_message tool delivers. " +
+  "TIME ZONE: the server runs on a home zone, but you serve the owner wherever they are. When the owner tells you where they are (or that they are home again), run [\"timezone\",\"set\",\"--timezone\",\"<IANA id>\"] (\"\" for home). " +
+  "The result lists the standing and upcoming events to review: follow its `review` text, and ask the owner once, in one message, before changing any task. [\"timezone\",\"show\"] shows the current and home zones.";
 
 /** The tool as Pi takes it (same shape as the registered MCP tools). */
 export function nclPiTool(): unknown {

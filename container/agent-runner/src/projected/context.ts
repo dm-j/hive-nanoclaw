@@ -4,6 +4,7 @@
  * identical inputs (nothing here reads the clock except through `now`).
  */
 import { askCacheStatus, guessCache, type RouterAnswer } from './router.js';
+import { zoneNote } from './time.js';
 import {
   briefCue,
   coversCue,
@@ -38,6 +39,8 @@ export interface ContextInput {
   /** How many recent turns the briefer was handed as its cue (configurable, default 5). */
   cueTurns: number;
   tz: string;
+  /** The zone the host runs in; when it differs from `tz` the prompt says so (see zoneNote). */
+  homeTz?: string;
   now: Date;
   /** Ask the router about the planned size. Injected so tests need no network. */
   ask: (units: number) => Promise<RouterAnswer | null>;
@@ -72,15 +75,16 @@ export interface ContextResult {
   decision: Decision;
 }
 
-export const compose = (tail: string, prompt: string): string =>
-  [tail ? `<recent-turns>\n${tail}\n</recent-turns>` : '', prompt].filter(Boolean).join('\n');
+export const compose = (tail: string, prompt: string, zone = ''): string =>
+  [tail ? `<recent-turns>\n${tail}\n</recent-turns>` : '', zone, prompt].filter(Boolean).join('\n');
 
 export async function buildContext(i: ContextInput): Promise<ContextResult> {
   if (i.n < i.cueTurns) throw new Error(`tail size ${i.n} is smaller than the briefer's cue (${i.cueTurns} turns): the responder would not see what the briefer did`);
   const fixed = i.systemUnits + i.toolsUnits;
   const minTurns = Math.max(i.minTurns ?? i.cueTurns, 2);
   const shownFor = (turns: Turn[]) => selectBriefings(i.briefings, i.newBriefing, turns, i.retention);
-  const measure = (turns: Turn[], briefings: BriefingEntry[]): number => fixed + unitsOf(compose(renderTail(turns, briefings, i.tz), i.prompt));
+  const zone = zoneNote(i.tz, i.homeTz, i.now);
+  const measure = (turns: Turn[], briefings: BriefingEntry[]): number => fixed + unitsOf(compose(renderTail(turns, briefings, i.tz), i.prompt, zone));
 
   // 1. Plan the request assuming a warm cache (the tail keeps growing from its anchor), and ask the router about it.
   let sel = selectTail(i.turns, i.state, { n: i.n, cache: 'live' });
@@ -106,7 +110,7 @@ export async function buildContext(i: ContextInput): Promise<ContextResult> {
     fits = f.fits;
   }
 
-  const text = compose(renderTail(turns, briefings, i.tz), i.prompt);
+  const text = compose(renderTail(turns, briefings, i.tz), i.prompt, zone);
   const cue = briefCue(i.turns, i.briefings, { cueTurns: i.cueTurns, keep: i.retention.keep });
   return {
     text,
