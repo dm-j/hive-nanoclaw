@@ -30,6 +30,7 @@ import { getAllContainerConfigs, getContainerConfig } from './db/container-confi
 import { updateContainerConfigScalars } from './db/container-configs.js';
 import { CONTAINER_RUNTIME_BIN } from './container-runtime.js';
 import { composeGroupProjectDoc, DEFAULT_PROJECT_DOC } from './project-doc-compose.js';
+import { PERSONA_PREPEND_FILE } from './group-persona.js';
 import { getAgentGroup } from './db/agent-groups.js';
 import {
   getLiveHostInstance,
@@ -1253,6 +1254,24 @@ export async function buildMounts(
       mountClass: 'group-state',
       scope,
     });
+  }
+
+  // Hive: the persona is read-only to the agent. The group folder is RW so the agent can keep working files, but `instructions.prepend.md` is composed
+  // into the system prompt at the next spawn, so an agent that could rewrite it could rewrite who it is. The agent asks the owner for a change; the
+  // owner edits it on the host. Nested RO mount, same pattern as container.json. Only a regular file in place is mounted: a symlink swapped in by the
+  // agent would otherwise make Docker mount whatever it points at.
+  const personaPath = path.join(groupDir, PERSONA_PREPEND_FILE);
+  const personaStat = fs.lstatSync(personaPath, { throwIfNoEntry: false });
+  if (personaStat?.isFile()) {
+    mounts.push({
+      hostPath: personaPath,
+      containerPath: `/workspace/agent/${PERSONA_PREPEND_FILE}`,
+      readonly: true,
+      mountClass: 'group-state',
+      scope,
+    });
+  } else if (personaStat) {
+    log.warn('Persona is not a regular file; not mounting it', { path: personaPath });
   }
 
   // Stamped plugin content is immutable at runtime (the Agent Plugins

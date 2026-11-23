@@ -23,7 +23,7 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `container/agent-runner/src/providers/index.ts` | one import line (pi) | barrel |
 | `container/agent-runner/src/provider-contracts/index.ts` | one import line | barrel |
 | `container/agent-runner/package.json`, `container/agent-runner/bun.lock` | `@earendil-works/pi-coding-agent` pinned exactly | Pi provider |
-| `src/container-runner.ts` | `NANOCLAW_CONTAINER_USER` override of the container user (rootless Docker); the spawn-prepare hook call | rootless uid mapping; shim manifest and projected config written before spawn |
+| `src/container-runner.ts` | `NANOCLAW_CONTAINER_USER` override of the container user (rootless Docker); the spawn-prepare hook call; the persona (`instructions.prepend.md`) mounted read-only over the writable group folder | rootless uid mapping; shim manifest and projected config written before spawn; the agent cannot rewrite its own persona |
 | `src/modules/index.ts` | 4 import lines (host-shim, briefing, projected, task-wake) | barrel |
 | `src/providers/index.ts` | one import line (pi) | barrel |
 | `src/gateway-providers/installed.ts` | `import './onecli.js';` | the OneCLI overlay (`add-onecli` payload) |
