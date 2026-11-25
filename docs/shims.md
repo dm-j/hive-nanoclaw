@@ -40,6 +40,9 @@ The shebang decides. Examples that work: `#!/bin/sh`, `#!/usr/bin/env python3`, 
 1. `--help` prints JSON and exits 0: `{"description": "Use when ...", "inputSchema": {"type": "object", ...}, "timeoutMs": 60000}`.
    The description is the model's only cue for when to use the tool: one line, starting "Use when". `timeoutMs`
    is optional (default 30 s, at most 600 s). Without a usable `--help` the tool still works with a generic `{args: []}` schema.
+   **Write the description for one decision: "do I need to use this now?"** It says when to use the tool, and when not to, in one or two sentences
+   starting "Use when". What the tool does matters only as far as it answers that; how it does it never belongs there. (`hive-infra`:
+   `scripts/hive-shim-check.mjs` checks the shape and warns on mechanism words; `tests/shim-adherence/` measures whether the agent really uses it.)
 2. A call passes **one** argv element, the whole arguments object as JSON (`'{"city":"Chicago"}'`), and the same JSON on stdin.
 3. Print the result on stdout, diagnostics on stderr. A non-zero exit is reported to the agent as a failure with the stderr tail.
 4. Never inline secrets. Anything that reaches an outside service with a credential goes through the credential gateway.
