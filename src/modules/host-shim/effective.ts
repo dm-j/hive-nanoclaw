@@ -1,5 +1,5 @@
-// What a group may actually run: its grants, within the ceiling, that exist in the pool. Pure; sorted by tool name.
-import { MAX_TOOL_NAME, toolNameFor, type PoolEntry } from './pool.js';
+// What a group may actually run: its grants, within the ceiling, that exist in the pool. Pure; sorted by server, then tool name.
+import { byServerThenName, MAX_TOOL_NAME, toolNameFor, type PoolEntry } from './pool.js';
 
 export interface Grant {
   shimId: string;
@@ -48,6 +48,6 @@ export function effectiveShims(
     taken.set(toolName, g.shimId);
     active.push({ ...entry, toolName, env: g.env });
   }
-  active.sort((a, b) => byCodeUnit(a.toolName, b.toolName));
+  active.sort((a, b) => byServerThenName(a.id, b.id));
   return { active, dropped };
 }

@@ -1,7 +1,8 @@
 /**
- * The shim pool: executable scripts, one per tool, in any language (the shebang decides).
+ * The shim pool: executable scripts, one per tool, in any language (the shebang decides). Only files whose name ends in `_host`
+ * (before any extension) are shims; every other file in a server folder is a library, a document or data and is unreachable.
  *
- *   <shims root>/pool/<server>/<name>[.ext]      the script; id `<server>/<name>`, agent tool `<server>_<name>`
+ *   <shims root>/pool/<server>/<name>_host[.ext] the script; id `<server>/<name>`, agent tool `<server>_<name>` (the `_host` marker is not advertised)
  *   <shims root>/ceiling.json                    optional, operator-owned: which pool shims may be granted at all
  *   <shims root>/state/<group folder>/           per-group scratch (HOME, caches, logs)
  *
@@ -12,6 +13,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * The order tools are presented in, which is part of the prompt prefix and so must never vary: by server (the containing folder), then by
+ * tool name, both in UTF-16 code-unit order. Not the same as sorting joined names: servers `a` and `a-b` give `a_z` before `a-b_y`.
+ */
+export function byServerThenName(idA: string, idB: string): number {
+  const [sa, na] = idA.split('/');
+  const [sb, nb] = idB.split('/');
+  if (sa !== sb) return sa < sb ? -1 : 1;
+  return na < nb ? -1 : na > nb ? 1 : 0;
+}
+
+/** The file-name marker that makes a pool file a shim. */
+export const HOST_MARKER = '_host';
 export const SHIM_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}\/[a-z0-9][a-z0-9_-]{0,31}$/;
 export const MAX_TOOL_NAME = 48;
 
@@ -33,7 +47,7 @@ export interface Pool {
   problems: string[];
 }
 
-/** Every executable `<server>/<name>[.ext]` under pool/, in a stable order. Symlinks that leave the pool are rejected. */
+/** Every executable `<server>/<name>_host[.ext]` under pool/, in a stable order. Symlinks that leave the pool are rejected. */
 export function discoverPool(root: string = shimsRoot()): Pool {
   const poolDir = path.join(root, 'pool');
   const entries = new Map<string, PoolEntry>();
@@ -70,7 +84,10 @@ export function discoverPool(root: string = shimsRoot()): Pool {
       } catch {
         continue; // helper files are not shims
       }
-      const id = `${server}/${path.parse(file).name}`;
+      // Only `<name>_host[.ext]` is a shim: renaming a file out of that pattern switches it off; anything else is not reachable.
+      const stem = path.parse(file).name;
+      if (!stem.endsWith(HOST_MARKER)) continue;
+      const id = `${server}/${stem.slice(0, -HOST_MARKER.length)}`;
       if (!SHIM_ID_RE.test(id) || toolNameFor(id).length > MAX_TOOL_NAME) {
         problems.push(`${server}/${file}: "${id}" is not a valid shim id`);
         continue;

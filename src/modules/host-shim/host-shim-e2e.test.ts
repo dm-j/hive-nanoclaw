@@ -38,7 +38,7 @@ beforeEach(async () => {
   process.env.NANOCLAW_SHIMS_DIR = root;
   fs.mkdirSync(path.join(root, 'pool', 'math'), { recursive: true });
   fs.writeFileSync(
-    path.join(root, 'pool', 'math', 'double.py'),
+    path.join(root, 'pool', 'math', 'double_host.py'),
     '#!/usr/bin/env python3\nimport sys, json\nprint(json.loads(sys.argv[1])["n"] * 2)\n',
     { mode: 0o755 },
   );
@@ -123,6 +123,30 @@ describe('shim_exec through the delivery loop', () => {
     request('ag-1', session.id, 'shim-4', 'math/double', '{"n":1}');
     await deliverSessionMessages(session);
     expect(answer('ag-1', session.id, 'shim-4')).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  });
+
+  it('an executable without the _host marker, and one renamed away, are refused even when a grant row exists', async () => {
+    fs.writeFileSync(
+      path.join(root, 'pool', 'math', 'secret.py'),
+      '#!/usr/bin/env python3\nprint("should never run")\n',
+      { mode: 0o755 },
+    );
+    await addGrant('ag-1', 'math/secret', {}, null);
+    const { session } = await resolveSession('ag-1', 'mg-1', null, 'shared');
+    request('ag-1', session.id, 'shim-6', 'math/secret', '{}');
+    await deliverSessionMessages(session);
+    const refused = answer('ag-1', session.id, 'shim-6');
+    expect(refused).toMatchObject({ ok: false });
+    expect(JSON.stringify(refused)).not.toContain('should never run');
+
+    await addGrant('ag-1', 'math/double', {}, null);
+    fs.renameSync(
+      path.join(root, 'pool', 'math', 'double_host.py'),
+      path.join(root, 'pool', 'math', 'double_host.py.off'),
+    );
+    request('ag-1', session.id, 'shim-7', 'math/double', '{"n":1}');
+    await deliverSessionMessages(session);
+    expect(answer('ag-1', session.id, 'shim-7')).toMatchObject({ ok: false });
   });
 
   it('a session can only run shims granted to its own group', async () => {

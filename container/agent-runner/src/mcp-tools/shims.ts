@@ -4,7 +4,7 @@
  * what the host's script printed. Which shims exist, what they are called and how they are described is the host's
  * decision (src/modules/host-shim); a call the host does not recognise as granted is refused there.
  *
- * Order is part of the prompt. Tools are registered sorted by name, after the core tools, so the tool list a model sees is
+ * Order is part of the prompt. Tools are registered sorted by server (the folder) and then by name, after the core tools, so the tool list a model sees is
  * identical from one spawn to the next and the provider's prompt cache is not broken by reordering.
  */
 import fs from 'node:fs';
@@ -29,7 +29,15 @@ export interface ManifestTool {
   timeoutMs: number;
 }
 
-/** The tools in a manifest, validated and sorted by name. A manifest that cannot be used yields no tools. */
+/** Server (containing folder) first, then tool name, in code-unit order; the host sorts the same way (the order is part of the prompt prefix). */
+function byServerThenName(idA: string, idB: string): number {
+  const [sa, na] = idA.split('/');
+  const [sb, nb] = idB.split('/');
+  if (sa !== sb) return sa < sb ? -1 : 1;
+  return na < nb ? -1 : na > nb ? 1 : 0;
+}
+
+/** The tools in a manifest, validated and sorted by server, then tool name. A manifest that cannot be used yields no tools. */
 export function loadManifestTools(path: string = MANIFEST_PATH): ManifestTool[] {
   let raw: unknown;
   try {
@@ -53,7 +61,7 @@ export function loadManifestTools(path: string = MANIFEST_PATH): ManifestTool[] 
     seen.add(t.toolName);
     out.push(t);
   }
-  return out.sort((a, b) => (a.toolName < b.toolName ? -1 : a.toolName > b.toolName ? 1 : 0));
+  return out.sort((a, b) => byServerThenName(a.shimId, b.shimId));
 }
 
 function generateId(): string {

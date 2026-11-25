@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { effectiveShims } from './effective.js';
 import { buildManifest, canonicalJson, genericHelp, helpFor, parseHelp } from './manifest.js';
-import { discoverPool, loadCeiling, toolNameFor } from './pool.js';
+import { byServerThenName, discoverPool, loadCeiling, toolNameFor } from './pool.js';
 import { runScript, shimEnv } from './run.js';
 
 let root: string;
@@ -32,23 +32,44 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('pool', () => {
   it('finds executables in any language, ignores helpers, strips the extension', () => {
-    shim('weather', 'current.sh', '#!/bin/sh\n');
-    shim('weather', 'forecast.py', '#!/usr/bin/env python3\n');
+    shim('weather', 'current_host.sh', '#!/bin/sh\n');
+    shim('weather', 'forecast_host.py', '#!/usr/bin/env python3\n');
     shim('weather', 'helper.txt', 'not executable', 0o644);
-    shim('_lib', 'shared.sh', '#!/bin/sh\n');
+    shim('_lib', 'shared_host.sh', '#!/bin/sh\n');
     const { entries, problems } = discoverPool(root);
     expect([...entries.keys()]).toEqual(['weather/current', 'weather/forecast']);
     expect(problems).toEqual([]);
+  });
+
+  it('only <name>_host files are shims: libraries, docs, tests and executables without the marker are unreachable', () => {
+    shim('notes', 'read_host.sh', '#!/bin/sh\n');
+    shim('notes', 'write.sh', '#!/bin/sh\n'); // executable, but no marker: not a shim
+    shim('notes', 'read_host.test.mjs', '#!/usr/bin/env node\n'); // stem "read_host.test": a helper
+    shim('notes', 'lib.py', '#!/usr/bin/env python3\n');
+    shim('notes', 'README.md', 'docs', 0o644);
+    shim('notes', '_host.sh', '#!/bin/sh\n'); // leading underscore: a helper
+    shim('notes', 'hosted.sh', '#!/bin/sh\n'); // contains "host" but does not end in _host
+    const { entries } = discoverPool(root);
+    expect([...entries.keys()]).toEqual(['notes/read']);
+  });
+
+  it('renaming a shim out of the pattern switches it off, and back on again', () => {
+    const p = shim('notes', 'read_host.sh', '#!/bin/sh\n');
+    expect(discoverPool(root).entries.has('notes/read')).toBe(true);
+    fs.renameSync(p, path.join(path.dirname(p), 'read.sh.off'));
+    expect(discoverPool(root).entries.has('notes/read')).toBe(false);
+    fs.renameSync(path.join(path.dirname(p), 'read.sh.off'), p);
+    expect(discoverPool(root).entries.has('notes/read')).toBe(true);
   });
 
   it('rejects a symlink that leaves the pool, bad ids, and an ambiguous id', () => {
     const outside = path.join(root, 'outside.sh');
     fs.writeFileSync(outside, '#!/bin/sh\n', { mode: 0o755 });
     fs.mkdirSync(path.join(poolDir(), 'bad'), { recursive: true });
-    fs.symlinkSync(outside, path.join(poolDir(), 'bad', 'escape'));
-    shim('Bad', 'x.sh', '#!/bin/sh\n');
-    shim('dup', 'a.sh', '#!/bin/sh\n');
-    shim('dup', 'a.py', '#!/usr/bin/env python3\n');
+    fs.symlinkSync(outside, path.join(poolDir(), 'bad', 'escape_host'));
+    shim('Bad', 'x_host.sh', '#!/bin/sh\n');
+    shim('dup', 'a_host.sh', '#!/bin/sh\n');
+    shim('dup', 'a_host.py', '#!/usr/bin/env python3\n');
     const { entries, problems } = discoverPool(root);
     expect(entries.size).toBe(0);
     expect(problems.join('\n')).toMatch(/outside the pool/);
@@ -57,6 +78,15 @@ describe('pool', () => {
 
   it('an absent pool is empty, not an error', () => {
     expect(discoverPool(root).entries.size).toBe(0);
+  });
+});
+
+describe('presentation order', () => {
+  it('is by server, then tool name, not by the joined tool name', () => {
+    const ids = ['a-b/y', 'a/z', 'a/b', 'b/a', 'a_b/c'];
+    const sorted = [...ids].sort(byServerThenName);
+    expect(sorted).toEqual(['a/b', 'a/z', 'a-b/y', 'a_b/c', 'b/a']);
+    expect(sorted.map(toolNameFor)).not.toEqual(sorted.map(toolNameFor).sort());
   });
 });
 

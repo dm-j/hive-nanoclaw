@@ -44,8 +44,8 @@ beforeEach(async () => {
   process.env.NANOCLAW_SHIMS_DIR = root;
   await runMigrations(await initTestDb());
   await createAgentGroup(group);
-  shim('weather', 'current.sh', ECHO);
-  shim('notes', 'read.sh', ECHO);
+  shim('weather', 'current_host.sh', ECHO);
+  shim('notes', 'read_host.sh', ECHO);
 });
 afterEach(async () => {
   delete process.env.NANOCLAW_SHIMS_DIR;
@@ -85,7 +85,7 @@ describe('grants and calls', () => {
   });
 
   it('per-group env reaches the script', async () => {
-    shim('cfg', 'show.sh', '#!/bin/sh\nprintf "%s" "$WHO"\n');
+    shim('cfg', 'show_host.sh', '#!/bin/sh\nprintf "%s" "$WHO"\n');
     await addGrant('ag-1', 'cfg/show', { WHO: 'lumen' }, null);
     expect((await callShim('ag-1', 'cfg/show', '{}')).data!.stdout).toBe('lumen');
   });

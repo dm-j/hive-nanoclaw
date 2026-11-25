@@ -3,7 +3,7 @@
  *
  * Determinism is the point. A model's tool list is part of its prompt prefix, so a tool that moves, or a schema whose key
  * order or wording drifts between spawns, breaks the provider's prompt cache for nothing. Therefore:
- *   - tools are sorted by tool name (UTF-16 code unit order, locale independent);
+ *   - tools are sorted by server (the containing folder), then tool name (UTF-16 code unit order, locale independent);
  *   - every schema is canonicalised (object keys sorted recursively, descriptions normalised to one line);
  *   - a script's self-description (`--help`) is cached by the script's content hash and the grant's env, so the text the
  *     model sees is a function of the script's bytes, not of how the script felt on the day it was last started;
@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ActiveShim } from './effective.js';
+import { byServerThenName } from './pool.js';
 import { runScript, shimEnv, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from './run.js';
 
 export interface ManifestTool {
@@ -113,6 +114,6 @@ export function buildManifest(described: Array<{ shim: ActiveShim; help: Help }>
       inputSchema: help.inputSchema,
       timeoutMs: help.timeoutMs,
     }))
-    .sort((a, b) => (a.toolName < b.toolName ? -1 : a.toolName > b.toolName ? 1 : 0));
+    .sort((a, b) => byServerThenName(a.shimId, b.shimId));
   return { version: 1, hash: sha256(canonicalJson(tools)), tools };
 }

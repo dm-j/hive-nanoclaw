@@ -13,7 +13,7 @@ grant|revoke`; they appear in `ncl shims list` with their effective state and th
 ## Layout (all outside every container mount)
 
 ```
-<shims root>/pool/<server>/<name>[.ext]     executable script; id <server>/<name>; the agent sees the tool <server>_<name>
+<shims root>/pool/<server>/<name>_host[.ext] executable script; id <server>/<name>; the agent sees the tool <server>_<name>
 <shims root>/ceiling.json                   optional, operator-owned: {"shims": ["notes/read", ...]}; absent = no ceiling
 <shims root>/state/<group folder>/          per-group scratch: HOME, caches, TMPDIR (created on demand)
 <shims root>/state/_help-cache/             cached self-descriptions (see "Determinism")
@@ -23,6 +23,14 @@ grant|revoke`; they appear in `ncl shims list` with their effective state and th
 name is at most 48 characters; two ids that map to one tool name (`a/b_c`, `a_b/c`) keep the first and drop the second. Files starting `.` or `_`, and
 files that are not executable, are helpers, not shims. A symlink that leaves the pool is rejected. An unreadable
 `ceiling.json` fails closed (nothing is allowed).
+
+**The `_host` marker (the operator's convention, enforced from hive-v0.1.11).** Only a file whose name ends in `_host`, before any extension
+(`read_host.sh`, `journal_host.py`), is a shim; the marker is not part of the id or the tool name. Every other file in a server folder
+(libraries, documentation, data, tests such as `read_host.test.mjs`, executables without the marker) is **unreachable**: it never enters the
+pool, so a call naming it is refused whatever grants exist. Renaming a file out of the pattern (`read_host.sh.off`) switches the shim off
+for every group at once; renaming it back switches it on. Grants stay per group, as rows. A folder is an "MCP server" in the agent's eyes:
+its shims appear as `<server>_<name>` tools. With the pool provisioned by Ansible, switch shims on and off by changing the pool's source and
+applying, never by renaming on the host.
 
 ## Writing a shim, in any language
 
@@ -48,7 +56,8 @@ TypeScript shims need a package tree (the pool is a pnpm workspace with a commit
 
 The tool list is part of the model's prompt prefix. Reordering it, or rewording a description, breaks the provider's prompt
 cache. So:
-- the manifest and the registered tools are sorted by tool name (UTF-16 code-unit order);
+- the manifest and the registered tools are sorted by **server (the containing folder), then tool name** (UTF-16 code-unit order), not by the joined
+  `<server>_<name>` string (servers `a` and `a-b` give `a_z` before `a-b_y`), so a server's tools stay together and the prefix stays stable;
 - schemas are canonicalised (keys sorted recursively) and descriptions collapsed to one line;
 - a script's `--help` runs once per (script bytes, grant env) and the result is cached, so what the model sees is a function of
   the script's content, not of how the script behaved on a given start;
