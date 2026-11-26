@@ -23,6 +23,10 @@ import { getAgentMailbox } from '../mailbox/index.js';
 import { onMessageOut } from '../db/messages-out.js';
 import { findByRouting } from '../destinations.js';
 import { listRegisteredTools } from '../mcp-tools/server.js';
+// Granted shims register themselves when this module loads. The Pi provider runs tools in-process, so the MCP server entry that normally
+// imports them (mcp-tools/index.ts) never runs; without this line a Pi agent is offered `ncl` and nothing else. Only shims are imported: the
+// core MCP tools are deliberately not added to Pi agents.
+import '../mcp-tools/shims.js';
 import { requestBriefing } from '../projected/brief-client.js';
 import { loadProjectedConfig } from '../projected/config.js';
 import { PROJECTED_CONTRACT } from '../projected/contract.js';

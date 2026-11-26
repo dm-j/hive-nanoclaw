@@ -10,6 +10,11 @@ what a group may run  =  grants (central DB, ncl shims)  ∩  ceiling (operator 
 Presence in the pool grants nothing, and renaming a file is not a grant. Grants are rows, changed only by `ncl shims
 grant|revoke`; they appear in `ncl shims list` with their effective state and the reason one is inactive.
 
+**Pi provider (fixed in hive-v0.1.12).** The Pi provider runs tools in-process and offers only what is registered. Until v0.1.12 nothing in the Pi path imported
+the module that registers shim tools, so a Pi agent was offered `ncl` and no shim at all, whatever the grants said. `providers/pi.ts` now imports `mcp-tools/shims.ts`
+(only shims: the core MCP tools are not added to Pi agents). Regression test: `providers/pi-shims.test.ts`. Symptom to remember: the manifest says `tools=1` in the host
+log but the model's request (inference capture) lists no such tool.
+
 ## Layout (all outside every container mount)
 
 ```
