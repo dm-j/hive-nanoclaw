@@ -322,6 +322,15 @@ export async function deletePendingApproval(approvalId: string): Promise<void> {
   await getDb().run('DELETE FROM pending_approvals WHERE approval_id = ?', approvalId);
 }
 
+/** Cards still waiting for an answer, addressed to one conversation (the CLI channel re-shows them when a terminal connects). */
+export async function getPendingApprovalsForPlatform(channelType: string, platformId: string): Promise<PendingApproval[]> {
+  return getDb().all<PendingApproval>(
+    "SELECT * FROM pending_approvals WHERE channel_type = ? AND platform_id = ? AND status = 'pending' ORDER BY created_at",
+    channelType,
+    platformId,
+  );
+}
+
 export async function getPendingApprovalsByAction(action: string): Promise<PendingApproval[]> {
   return getDb().all<PendingApproval>('SELECT * FROM pending_approvals WHERE action = ?', action);
 }

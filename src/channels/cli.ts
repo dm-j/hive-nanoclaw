@@ -32,6 +32,11 @@
  * route-opcode connections (`to` set) are one-shot and do NOT evict an
  * active chat client.
  *
+ * Approval cards: a card addressed to this terminal (an owner's approval of something an agent asked for) is shown as text with a short code,
+ * and is answered by typing `approve <code>` or `reject <code>`. That line is taken by the channel itself and never reaches the agent: it
+ * comes from the owner-only socket, which a model cannot write to, so a model cannot approve its own request, and text it produces or
+ * pastes is not an answer. A terminal that connects later is shown the cards still waiting.
+ *
  * deliver() silently no-ops when no client is connected. The outbound row
  * is already in outbound.db, so the message isn't lost — it just doesn't
  * reach this run's terminal. Reconnect to see subsequent replies.
@@ -41,6 +46,7 @@ import net from 'net';
 import path from 'path';
 
 import { DATA_DIR } from '../config.js';
+import { getPendingApprovalsForPlatform } from '../db/sessions.js';
 import { log } from '../log.js';
 import type {
   ChannelAdapter,
@@ -53,6 +59,27 @@ import type {
 import { INSTANCE_KEY_RE, registerChannelAdapter } from './channel-registry.js';
 
 const PLATFORM_ID = 'local';
+/** The approver identity of the terminal: the user the socket's owner is (init-cli-agent makes it the owner when there is none). */
+const CLI_USER_ID = `cli:${PLATFORM_ID}`;
+
+/** The short code a person types: the random tail of the approval id (appr-<millis>-<tail>). */
+export const approvalCode = (approvalId: string): string => approvalId.split('-').pop() ?? approvalId;
+
+/** A card (the host's ask_question message) as plain text for a terminal, or null if this is not a card. */
+export function renderCard(content: unknown): string | null {
+  if (!content || typeof content !== 'object') return null;
+  const c = content as { type?: unknown; questionId?: unknown; title?: unknown; question?: unknown };
+  if (c.type !== 'ask_question' || typeof c.questionId !== 'string') return null;
+  const code = approvalCode(c.questionId);
+  return [
+    `=== Approval needed: ${String(c.title ?? '')} ===`,
+    String(c.question ?? ''),
+    '',
+    `Type  approve ${code}  to allow it, or  reject ${code}  to refuse. Nothing happens until you answer.`,
+  ].join('\n');
+}
+
+const ANSWER_RE = /^\s*(approve|reject)\s+([A-Za-z0-9]{4,16})\s*$/i;
 
 // Copy of the runner's FAILURE_NOTICE_FIELD (container/agent-runner/src/formatter.ts);
 // cli.test.ts pins it to that and to scripts/chat.ts so a rename fails a test.
@@ -151,7 +178,8 @@ function createAdapter(): ChannelAdapter {
         // (or never, if we don't add scroll-back). Not worth throwing.
         return undefined;
       }
-      const text = extractText(message);
+      const card = renderCard(message.content);
+      const text = card ?? extractText(message);
       if (text === null) return undefined;
       // Forward the runner's failure flag so clients (the setup ping) can tell
       // a failed run from a real reply without matching notice text.
@@ -184,6 +212,19 @@ function createAdapter(): ChannelAdapter {
       }
       client = socket;
       log.info('CLI client connected');
+      void showWaitingCards(socket);
+    };
+
+    // Cards raised while no terminal was connected were not shown (deliver() had nobody to write to): show them now.
+    const showWaitingCards = async (to: net.Socket): Promise<void> => {
+      try {
+        for (const p of await getPendingApprovalsForPlatform('cli', PLATFORM_ID)) {
+          const text = renderCard({ type: 'ask_question', questionId: p.approval_id, title: p.title, question: p.question });
+          if (text && client === to) to.write(JSON.stringify({ text }) + '\n');
+        }
+      } catch (err) {
+        log.warn('CLI: could not show waiting approval cards', { err });
+      }
     };
 
     let buffer = '';
@@ -254,6 +295,45 @@ function createAdapter(): ChannelAdapter {
         log.error('CLI: onInboundEvent threw', { err });
       }
       return;
+    }
+
+    // An answer to an approval card is for the channel, not the agent (see the header comment). Only a code that matches a card still waiting
+    // is taken; anything else, including the words "approve it", goes to the agent as ordinary chat.
+    const answer = ANSWER_RE.exec(payload.text);
+    if (answer) {
+      const code = answer[2].toLowerCase();
+      const hits = (await getPendingApprovalsForPlatform('cli', PLATFORM_ID)).filter((p) => approvalCode(p.approval_id).toLowerCase() === code);
+      if (hits.length > 0) {
+        claimChatSlot();
+        const say = (text: string) => {
+          try {
+            client?.write(JSON.stringify({ text }) + '\n');
+          } catch (err) {
+            log.warn('Failed to write to CLI client', { err });
+          }
+        };
+        if (hits.length > 1) {
+          say(`More than one waiting card has the code ${code}; answer from the web page or ask for the cards again.`);
+          return;
+        }
+        const value = answer[1].toLowerCase() === 'approve' ? 'approve' : 'reject';
+        try {
+          const outcome = await config.onAction(hits[0].approval_id, value, CLI_USER_ID, { platformId: PLATFORM_ID, threadId: null });
+          say(
+            outcome === 'accepted'
+              ? value === 'approve'
+                ? 'Approved. It is going ahead.'
+                : 'Refused. Nothing was run.'
+              : outcome === 'refused'
+                ? 'This card is not addressed to you, so it was not answered.'
+                : 'That card is no longer available.',
+          );
+        } catch (err) {
+          log.error('CLI: answering an approval card threw', { err });
+          say('Something went wrong answering that card. It is still waiting.');
+        }
+        return;
+      }
     }
 
     // Plain chat — claim the slot (evicting any prior client) and route via
