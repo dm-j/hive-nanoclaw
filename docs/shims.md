@@ -27,7 +27,7 @@ log but the model's request (inference capture) lists no such tool.
 `<shims root>` is `$NANOCLAW_SHIMS_DIR`, default `./shims`. Server and name match `^[a-z0-9][a-z0-9_-]{0,31}$`; the tool
 name is at most 48 characters; two ids that map to one tool name (`a/b_c`, `a_b/c`) keep the first and drop the second. Files starting `.` or `_`, and
 files that are not executable, are helpers, not shims. A symlink that leaves the pool is rejected. An unreadable
-`ceiling.json` fails closed (nothing is allowed).
+`ceiling.json` fails closed (nothing is allowed). It may also carry `"approval": ["server/name", ...]`: shims the operator requires owner approval for, whatever the script says (an invalid list fails closed).
 
 **The `_host` marker (the operator's convention, enforced from hive-v0.1.11).** Only a file whose name ends in `_host`, before any extension
 (`read_host.sh`, `journal_host.py`), is a shim; the marker is not part of the id or the tool name. Every other file in a server folder
@@ -70,6 +70,23 @@ cache. So:
 - a script's `--help` runs once per (script bytes, grant env) and the result is cached, so what the model sees is a function of
   the script's content, not of how the script behaved on a given start;
 - the manifest carries a hash of its tools, logged at every spawn (`shim manifest written`), so an unexpected change is visible.
+
+## Owner approval (hive-v0.1.13)
+
+A shim can ask that **the owner approves each call** by printing `"approval": {"summary": "plain words on what it does"}` (or `true`) in its `--help` JSON; the
+operator can require it from outside with the ceiling `approval` list. A shim whose `--help` is unusable does not ask (it runs as before) unless the
+ceiling lists it. The field is not in the manifest the model sees.
+
+What happens on a call that needs approval (all checks are made live, at call time):
+
+1. The script is **not run**. The waiting tool is answered at once with `approval-pending` ("nothing has run; tell the owner you are waiting").
+2. A card goes to the owner (an owner of the agent group, else a global admin) showing the shim, its summary and the arguments **in full**.
+   In the terminal (CLI channel) the card is text with a code: `approve <code>` or `reject <code>`; the management page chat carries the same lines.
+3. On approve the host re-enters the same guarded path and runs the script with exactly the stored arguments; the result reaches the agent as a message
+   (capped at 20,000 characters). Reject, a stranger's answer, a second answer, or an approval older than 24 hours run nothing; the agent is told.
+4. A call that merely claims to be a replay is held like any other call. Ungranted shims are refused as before, before any card is raised.
+
+Tests: `src/modules/host-shim/host-shim-approval.test.ts` (end to end through the delivery loop), `src/channels/cli.test.ts` (card text and answers).
 
 ## Security properties
 
