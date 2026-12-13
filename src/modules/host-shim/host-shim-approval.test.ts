@@ -105,9 +105,9 @@ function inbound(agentGroupId: string, sessionId: string): string[] {
 const answerFor = (rows: string[], requestId: string) => rows.map((r) => JSON.parse(r)).find((m) => m.requestId === requestId);
 const ran = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : '');
 /** The click is "accepted" as soon as the decision is recorded; the action then runs. Wait until the row is gone (it is deleted last). */
-async function click(questionId: string, value: string, userId = cli:local) {
-  const outcome = await dispatchResponse({ questionId, value, userId, channelType: cli, platformId: local, threadId: null });
-  for (let i = 0; i < 100 && (await getPendingApprovalsByAction(shim_exec)).some((a) => a.approval_id === questionId); i++) {
+async function click(questionId: string, value: string, userId = 'cli:local') {
+  const outcome = await dispatchResponse({ questionId, value, userId, channelType: 'cli', platformId: 'local', threadId: null });
+  for (let i = 0; i < 100 && (await getPendingApprovalsByAction('shim_exec')).some((a) => a.approval_id === questionId); i++) {
     await new Promise((r) => setTimeout(r, 20));
   }
   return outcome;
