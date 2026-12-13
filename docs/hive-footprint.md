@@ -26,17 +26,17 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `src/container-runner.ts` | `NANOCLAW_CONTAINER_USER` override of the container user (rootless Docker); the spawn-prepare hook call; the persona (`instructions.prepend.md`) mounted read-only over the writable group folder | rootless uid mapping; shim manifest and projected config written before spawn; the agent cannot rewrite its own persona |
 | `src/channels/cli.ts` | approval cards shown as text with a code; `approve <code>` / `reject <code>` answered as `cli:local`; waiting cards replayed on connect | owner approval of shim calls from the terminal and the management page |
 | `src/db/sessions.ts` | `getPendingApprovalsForPlatform` | the CLI channel finds its waiting cards |
-| `src/modules/index.ts` | 5 import lines (host-shim, briefing, projected, task-wake, timezone) | barrel |
+| `src/modules/index.ts` | 6 import lines (host-shim, briefing, projected, task-wake, timezone, host-egress) | barrel |
 | `src/providers/index.ts` | one import line (pi) | barrel |
 | `src/gateway-providers/installed.ts` | `import './onecli.js';` | the OneCLI overlay (`add-onecli` payload) |
-| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk` pinned exactly | the OneCLI overlay |
+| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk` and `undici` (7.30.5, the host-egress module's global dispatcher) pinned exactly | the OneCLI overlay |
 
 Barrel files and lockfiles are the usual merge conflicts: keep both sides' lines, then regenerate lockfiles with a frozen
 install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile` in `container/agent-runner`).
 
 ## Added (new files, no merge risk unless upstream adds the same path)
 
-* `src/modules/host-shim/` (shims and grants, `ncl shims`), `src/modules/briefing/`, `src/modules/projected/` (`ncl projected`), `src/modules/task-wake/` (a due task speaks in the conversation it was created in; `task_forward`), `src/modules/timezone/` (`ncl timezone show|set`: the owner's current zone, own group only, with the impact review; joins the group-scope resource set at import)
+* `src/modules/host-egress/` (requests the host process makes to the hosts in `HIVE_EGRESS_HOSTS` go through the OneCLI gateway as the host's own identity `nanoclaw-host`, failing closed; everything else goes direct; dormant when the variable is unset), `src/modules/host-shim/` (shims and grants, `ncl shims`), `src/modules/briefing/`, `src/modules/projected/` (`ncl projected`), `src/modules/task-wake/` (a due task speaks in the conversation it was created in; `task_forward`), `src/modules/timezone/` (`ncl timezone show|set`: the owner's current zone, own group only, with the impact review; joins the group-scope resource set at import)
 * `src/spawn-prepare.ts` (spawn-time file contribution hook)
 * `src/providers/pi.ts` (host side of the Pi provider) and its `debug-tap`
 * `src/gateway-providers/onecli*.ts`, `container/skills/onecli-gateway/` (the OneCLI overlay, copied from `add-onecli/payload`)
