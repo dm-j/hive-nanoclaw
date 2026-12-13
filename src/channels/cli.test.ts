@@ -31,23 +31,32 @@ vi.mock('../config.js', async () => {
   return { ...actual, DATA_DIR: TEST_DIR };
 });
 
-import { FAILURE_NOTICE_FIELD } from './cli.js';
+import { closeDb, initTestDb, runMigrations } from '../db/index.js';
+import { createPendingApproval } from '../db/sessions.js';
+import { FAILURE_NOTICE_FIELD, approvalCode, renderCard } from './cli.js';
 import { getChannelAdapterExact, initChannelAdapters, teardownChannelAdapters } from './channel-registry.js';
 
 let nextEvent: ((event: InboundEvent) => void) | null = null;
 let nextChat: (() => void) | null = null;
+const actions: Array<{ questionId: string; value: string; userId: string }> = [];
+let actionOutcome: 'accepted' | 'refused' | 'ignored' = 'accepted';
+const chatLines: string[] = [];
 
 beforeAll(async () => {
   fs.mkdirSync(TEST_DIR, { recursive: true });
   await initChannelAdapters(() => ({
-    onInbound() {
+    onInbound(_p: string, _t: unknown, m: { content: { text: string } }) {
+      chatLines.push(m.content.text);
       nextChat?.();
     },
     onInboundEvent(event) {
       nextEvent?.(event);
     },
     onMetadata() {},
-    onAction() {},
+    onAction(questionId: string, value: string, userId: string) {
+      actions.push({ questionId, value, userId });
+      return actionOutcome;
+    },
   }));
 });
 
@@ -149,5 +158,108 @@ describe('runner notice constants', () => {
     const notice = /const GENERIC_FAILURE_NOTICE =\s*"([^"]+)";/;
     expect(runner.match(notice)?.[1]).toBeTruthy();
     expect(read('setup/lib/agent-ping.ts').match(notice)?.[1]).toBe(runner.match(notice)?.[1]);
+  });
+});
+
+describe('cli channel: approval cards', () => {
+  const card = { type: 'ask_question', questionId: 'appr-1765000000000-k3x9qz', title: 'Approve: agent_create', question: 'Agent X wants to run it.\nWith exactly these details:\n{"name":"Oak"}' };
+
+  it('renders a card as text with the short code, and nothing else as a card', () => {
+    const t = renderCard(card)!;
+    expect(t).toContain('Approval needed: Approve: agent_create');
+    expect(t).toContain('{"name":"Oak"}');
+    expect(t).toContain('approve k3x9qz');
+    expect(approvalCode(card.questionId)).toBe('k3x9qz');
+    expect(renderCard({ text: 'hello' })).toBeNull();
+    expect(renderCard('plain')).toBeNull();
+  });
+
+  it('delivers a card to the connected terminal as text', async () => {
+    const adapter = getChannelAdapterExact('cli')!;
+    const got = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(path.join(TEST_DIR, 'cli.sock'), () => socket.write(JSON.stringify({ text: 'hi' }) + '\n'));
+      socket.once('error', reject);
+      let buf = '';
+      socket.on('data', (c) => {
+        buf += c.toString();
+        if (buf.includes('\n')) {
+          resolve(JSON.parse(buf.split('\n')[0]).text);
+          socket.destroy();
+        }
+      });
+      setTimeout(() => void adapter.deliver('local', null, { kind: 'chat-sdk', content: card } as never), 150);
+    });
+    expect(got).toContain('approve k3x9qz');
+  });
+
+  async function typed(line: string, wait = 250): Promise<string[]> {
+    return new Promise((resolve, reject) => {
+      const out: string[] = [];
+      const socket = net.connect(path.join(TEST_DIR, 'cli.sock'), () => socket.write(JSON.stringify({ text: line }) + '\n'));
+      socket.once('error', reject);
+      let buf = '';
+      socket.on('data', (c) => {
+        buf += c.toString();
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          out.push(JSON.parse(buf.slice(0, i)).text);
+          buf = buf.slice(i + 1);
+        }
+      });
+      setTimeout(() => {
+        socket.destroy();
+        resolve(out);
+      }, wait);
+    });
+  }
+
+  it('takes "approve <code>" for a waiting card as the owner\'s answer and never gives it to the agent', async () => {
+    await runMigrations(await initTestDb());
+    await createPendingApproval({
+      approval_id: card.questionId, request_id: card.questionId, action: 'shim_exec', payload: '{}', created_at: new Date().toISOString(),
+      title: card.title, question: card.question, options_json: '[]', channel_type: 'cli', platform_id: 'local', approver_user_id: 'cli:local',
+    });
+    actions.length = 0; chatLines.length = 0; actionOutcome = 'accepted';
+    const replies = await typed('approve K3X9QZ');
+    expect(actions).toEqual([{ questionId: card.questionId, value: 'approve', userId: 'cli:local' }]);
+    expect(chatLines).toEqual([]);
+    expect(replies.join('\n')).toContain('Approved');
+    const replies2 = await typed('reject k3x9qz');
+    expect(actions[1]).toMatchObject({ value: 'reject' });
+    expect(replies2.join('\n')).toContain('Refused');
+    await closeDb();
+  });
+
+  it('shows a waiting card when a terminal connects', async () => {
+    await runMigrations(await initTestDb());
+    await createPendingApproval({
+      approval_id: 'appr-1765000000001-w4it1n', request_id: 'x', action: 'shim_exec', payload: '{}', created_at: new Date().toISOString(),
+      title: 'Approve: thing', question: 'Please.', options_json: '[]', channel_type: 'cli', platform_id: 'local', approver_user_id: 'cli:local',
+    });
+    const replies = await typed('hello', 400);
+    expect(replies.join('\n')).toContain('approve w4it1n');
+    await closeDb();
+  });
+
+  it('a code that matches no waiting card is ordinary chat for the agent', async () => {
+    await runMigrations(await initTestDb());
+    actions.length = 0; chatLines.length = 0;
+    await typed('approve zzzzzz');
+    expect(actions).toEqual([]);
+    expect(chatLines).toEqual(['approve zzzzzz']);
+    await closeDb();
+  });
+
+  it('a refused answer says so and leaves the card', async () => {
+    await runMigrations(await initTestDb());
+    await createPendingApproval({
+      approval_id: 'appr-1765000000002-n0pe00', request_id: 'y', action: 'shim_exec', payload: '{}', created_at: new Date().toISOString(),
+      title: 'Approve: t', question: 'q', options_json: '[]', channel_type: 'cli', platform_id: 'local', approver_user_id: 'someone-else',
+    });
+    actionOutcome = 'refused';
+    const replies = await typed('approve n0pe00');
+    expect(replies.join('\n')).toContain('not addressed to you');
+    actionOutcome = 'accepted';
+    await closeDb();
   });
 });
