@@ -27,9 +27,10 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `src/channels/cli.ts` | approval cards shown as text with a code; `approve <code>` / `reject <code>` answered as `cli:local`; waiting cards replayed on connect | owner approval of shim calls from the terminal and the management page |
 | `src/db/sessions.ts` | `getPendingApprovalsForPlatform` | the CLI channel finds its waiting cards |
 | `src/modules/index.ts` | 6 import lines (host-shim, briefing, projected, task-wake, timezone, host-egress) | barrel |
+| `src/channels/index.ts` | one import line (telegram) | barrel; the adapter is dormant without `TELEGRAM_BOT_TOKEN` |
 | `src/providers/index.ts` | one import line (pi) | barrel |
 | `src/gateway-providers/installed.ts` | `import './onecli.js';` | the OneCLI overlay (`add-onecli` payload) |
-| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk` and `undici` (7.30.5, the host-egress module's global dispatcher) pinned exactly | the OneCLI overlay |
+| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk` `undici` (7.30.5, the host-egress module's global dispatcher) and `@chat-adapter/telegram` (4.41.1, with `@chat-adapter/shared` 4.41.1) pinned exactly | the OneCLI overlay |
 
 Barrel files and lockfiles are the usual merge conflicts: keep both sides' lines, then regenerate lockfiles with a frozen
 install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile` in `container/agent-runner`).
