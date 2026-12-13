@@ -66,21 +66,13 @@ const NOTIFY_MAX_CHARS = 20_000;
 
 /** An answer the container finds by request id (the same lookup its `ncl` client uses). */
 async function answerRequest(session: Session, requestId: string, outcome: ShimCallOutcome): Promise<void> {
-  if (content.replay === true) {
-    // The approved replay: the original request was already answered ("pending"), so the result comes as a message.
-    const d = outcome.data;
-    const body = !outcome.ok
-      ? `could not run: ${outcome.error?.message}`
-      : d && d.exitCode === 0 && !d.timedOut
-        ? d.stdout.trim() || '(no output)'
-        : `failed (exit ${d?.exitCode}${d?.timedOut ? ', timed out' : ''}): ${(d?.stderr || d?.stdout || '').trim().slice(-2000)}`;
-    await notifyAgent(
-      session,
-      `The owner approved and ${String(content.shimId)} was run. Result:\n${body.slice(0, NOTIFY_MAX_CHARS)}`,
-    );
-    return;
-  }
-  await answerRequest(session, requestId, outcome);
+  await writeSessionMessage(session.agent_group_id, session.id, {
+    id: `shim-resp-${requestId}`,
+    kind: 'system',
+    timestamp: new Date().toISOString(),
+    content: JSON.stringify({ type: 'shim_response', requestId, ...outcome }),
+    trigger: false,
+  });
 }
 
 /** Validation before the guard: a malformed call is answered, never held. False = stop (already answered or logged). */
@@ -154,11 +146,19 @@ export async function handleShimExec(content: Record<string, unknown>, session: 
     ok: outcome.ok,
     exitCode: outcome.data?.exitCode,
   });
-  await writeSessionMessage(session.agent_group_id, session.id, {
-    id: `shim-resp-${requestId}`,
-    kind: 'system',
-    timestamp: new Date().toISOString(),
-    content: JSON.stringify({ type: 'shim_response', requestId, ...outcome }),
-    trigger: false,
-  });
+  if (content.replay === true) {
+    // The approved replay: the original request was already answered ("pending"), so the result comes as a message.
+    const d = outcome.data;
+    const body = !outcome.ok
+      ? `could not run: ${outcome.error?.message}`
+      : d && d.exitCode === 0 && !d.timedOut
+        ? d.stdout.trim() || '(no output)'
+        : `failed (exit ${d?.exitCode}${d?.timedOut ? ', timed out' : ''}): ${(d?.stderr || d?.stdout || '').trim().slice(-2000)}`;
+    await notifyAgent(
+      session,
+      `The owner approved and ${String(content.shimId)} was run. Result:\n${body.slice(0, NOTIFY_MAX_CHARS)}`,
+    );
+    return;
+  }
+  await answerRequest(session, requestId, outcome);
 }
