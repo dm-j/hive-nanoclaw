@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const env: Record<string, string> = {};
+const env = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock('../env.js', () => ({
   readEnvFile: (keys: string[]) => Object.fromEntries(keys.filter((k) => env[k]).map((k) => [k, env[k]])),
 }));
