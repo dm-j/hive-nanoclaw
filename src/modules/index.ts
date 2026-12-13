@@ -30,3 +30,4 @@ import './briefing/index.js';
 import './projected/index.js';
 import './task-wake/index.js';
 import './timezone/index.js';
+import './host-egress/index.js';
