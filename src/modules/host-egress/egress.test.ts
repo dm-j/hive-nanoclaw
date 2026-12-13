@@ -1,5 +1,5 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Agent, setGlobalDispatcher, getGlobalDispatcher, type Dispatcher } from 'undici';
 
@@ -30,11 +30,18 @@ describe('EgressDispatcher', () => {
     target = http.createServer((req, res) => res.end(`target:${req.url}`));
     await new Promise<void>((r) => target.listen(0, '127.0.0.1', r));
     targetPort = (target.address() as AddressInfo).port;
-    // A forward proxy (absolute-URI requests, as for plain http): records what came through it and forwards to the real target.
-    proxy = http.createServer((req, res) => {
+    // A CONNECT proxy (what the gateway is to HTTPS): records the tunnel asked for and the credential, then tunnels to the real target.
+    proxy = http.createServer();
+    proxy.on('connect', (req, clientSocket, head) => {
       proxied.push({ url: req.url ?? '', auth: req.headers['proxy-authorization'] });
-      const u = new URL(req.url ?? '');
-      http.get({ host: '127.0.0.1', port: targetPort, path: u.pathname + u.search }, (up) => up.pipe(res));
+      const up = net.connect(targetPort, '127.0.0.1', () => {
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        up.write(head);
+        up.pipe(clientSocket);
+        clientSocket.pipe(up);
+      });
+      up.on('error', () => clientSocket.destroy());
+      clientSocket.on('error', () => up.destroy());
     });
     await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r));
     proxyPort = (proxy.address() as AddressInfo).port;
@@ -60,7 +67,7 @@ describe('EgressDispatcher', () => {
     const res = await fetch(`http://listed.test:${targetPort}/bot123:abc/getMe`);
     expect(await res.text()).toBe('target:/bot123:abc/getMe');
     expect(proxied).toHaveLength(1);
-    expect(proxied[0].url).toContain('listed.test');
+    expect(proxied[0].url).toBe(`listed.test:${targetPort}`);
     expect(proxied[0].auth).toBe(`Basic ${Buffer.from('x:tok').toString('base64')}`);
   });
 
