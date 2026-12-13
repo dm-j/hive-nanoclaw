@@ -1,5 +1,5 @@
 /**
- * Shim approval: a shim whose `--help` declares `"approval"` (or whose `--help` cannot be read at all) is held for the owner
+ * Shim approval: a shim whose `--help` declares `"approval"`, or that the operator's ceiling lists under `"approval"`, is held for the owner
  * before it runs. The guard catalog entry for `shim_exec`: allow when the shim needs no approval, hold when it does, deny when
  * the approval is too old. A grant (the approved card, carried by the replay) satisfies the hold, never a deny, and must be for
  * exactly this shim and these arguments.
@@ -34,8 +34,10 @@ export async function approvalNeed(agentGroupId: string, shimId: unknown): Promi
   const shim = r.active.find((s) => s.id === shimId);
   if (!shim) return null;
   const { help } = await helpFor(shim, r.root, r.stateDir);
-  if (!help.approval) return null;
-  return { shimId, toolName: shim.toolName, help, summary: help.approval.summary };
+  // Declared by the script itself, or required by the operator's ceiling (which holds even when the script's --help fails or lies).
+  const required = help.approval ?? (r.ceiling.approval?.has(shimId) ? { summary: '' } : null);
+  if (!required) return null;
+  return { shimId, toolName: shim.toolName, help, summary: required.summary };
 }
 
 const sameCall = (grant: PendingApproval, input: GuardInput): boolean => {

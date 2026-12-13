@@ -112,6 +112,8 @@ export function discoverPool(root: string = shimsRoot()): Pool {
 export interface Ceiling {
   /** null = no ceiling file: every pool shim may be granted (single-user installs). */
   ids: Set<string> | null;
+  /** Shims the operator requires the owner's approval for, whatever their own --help says. */
+  approval?: Set<string>;
   /** A ceiling file that cannot be read fails closed: nothing is allowed. */
   error?: string;
 }
@@ -120,10 +122,18 @@ export function loadCeiling(root: string = shimsRoot()): Ceiling {
   const file = path.join(root, 'ceiling.json');
   if (!fs.existsSync(file)) return { ids: null };
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { shims?: unknown };
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { shims?: unknown; approval?: unknown };
     if (!Array.isArray(raw.shims) || !raw.shims.every((s) => typeof s === 'string' && SHIM_ID_RE.test(s)))
       throw new Error('"shims" must be an array of shim ids');
-    return { ids: new Set(raw.shims as string[]) };
+    // Optional: shims the OPERATOR requires approval for, whatever the script's own --help says (so a script whose --help fails or lies
+    // is still held). Never loosens what a script declares for itself.
+    let approval: Set<string> | undefined;
+    if (raw.approval !== undefined) {
+      if (!Array.isArray(raw.approval) || !raw.approval.every((s) => typeof s === 'string' && SHIM_ID_RE.test(s)))
+        throw new Error('"approval" must be an array of shim ids');
+      approval = new Set(raw.approval as string[]);
+    }
+    return { ids: new Set(raw.shims as string[]), approval };
   } catch (e) {
     return { ids: new Set(), error: `ceiling.json: ${e instanceof Error ? e.message : String(e)}` };
   }
