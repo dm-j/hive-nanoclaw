@@ -21,6 +21,7 @@ import path from 'path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { log } from '../log.js';
+import type { ResponseOutcome } from '../response-registry.js';
 import type { InboundEvent } from './adapter.js';
 
 // vi.mock factories are hoisted above imports, so the socket dir is a hoisted
@@ -39,23 +40,23 @@ import { getChannelAdapterExact, initChannelAdapters, teardownChannelAdapters } 
 let nextEvent: ((event: InboundEvent) => void) | null = null;
 let nextChat: (() => void) | null = null;
 const actions: Array<{ questionId: string; value: string; userId: string }> = [];
-let actionOutcome: 'accepted' | 'refused' | 'ignored' = 'accepted';
+let actionOutcome: ResponseOutcome = 'accepted';
 const chatLines: string[] = [];
 
 beforeAll(async () => {
   fs.mkdirSync(TEST_DIR, { recursive: true });
   await initChannelAdapters(() => ({
-    onInbound(_p: string, _t: unknown, m: { content: { text: string } }) {
-      chatLines.push(m.content.text);
+    onInbound(_p, _t, m) {
+      chatLines.push((m.content as { text: string }).text);
       nextChat?.();
     },
     onInboundEvent(event) {
       nextEvent?.(event);
     },
     onMetadata() {},
-    onAction(questionId: string, value: string, userId: string) {
+    onAction(questionId, value, userId) {
       actions.push({ questionId, value, userId });
-      return actionOutcome;
+      return Promise.resolve(actionOutcome);
     },
   }));
 });
