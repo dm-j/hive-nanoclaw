@@ -48,6 +48,22 @@ export interface Help {
   description: string;
   inputSchema: Record<string, unknown>;
   timeoutMs: number;
+  /**
+   * Set when the shim declares that every use needs the owner's approval (a card the human answers) before it runs:
+   * `"approval": true` or `"approval": {"summary": "what this will do, in plain words"}` in its `--help` JSON. The model never sees it
+   * (it is not part of the manifest); the host raises the card at call time. Null = no approval needed.
+   */
+  approval: { summary: string } | null;
+}
+
+/** What `--help` may say about approval. Anything present but not clearly "no" counts as a requirement (fail closed). */
+function parseApproval(raw: unknown): { summary: string } | null {
+  if (raw === undefined || raw === null || raw === false) return null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const s = (raw as { summary?: unknown }).summary;
+    return { summary: typeof s === 'string' ? oneLine(s).slice(0, 300) : '' };
+  }
+  return { summary: '' };
 }
 
 /** A shim's `--help` JSON, validated and canonicalised, or null if it is not usable. */
@@ -58,7 +74,7 @@ export function parseHelp(stdout: string): Help | null {
   } catch {
     return null;
   }
-  const h = raw as { description?: unknown; inputSchema?: unknown; timeoutMs?: unknown };
+  const h = raw as { description?: unknown; inputSchema?: unknown; timeoutMs?: unknown; approval?: unknown };
   if (typeof h?.description !== 'string' || !oneLine(h.description)) return null;
   const schema = h.inputSchema as Record<string, unknown> | undefined;
   if (!schema || typeof schema !== 'object' || schema.type !== 'object') return null;
@@ -67,6 +83,7 @@ export function parseHelp(stdout: string): Help | null {
     description: oneLine(h.description).slice(0, 600),
     inputSchema: canonicalize(schema) as Record<string, unknown>,
     timeoutMs: Math.min(Math.max(Math.trunc(t), 1000), MAX_TIMEOUT_MS),
+    approval: parseApproval(h.approval),
   };
 }
 
@@ -74,6 +91,8 @@ export const genericHelp = (shimId: string): Help => ({
   description: `Shim ${shimId} (it did not describe itself).`,
   inputSchema: { type: 'object', properties: { args: { type: 'array', items: { type: 'string' } } } },
   timeoutMs: DEFAULT_TIMEOUT_MS,
+  // A shim that cannot describe itself is not trusted to decide that it needs no approval: every use is held for the owner.
+  approval: { summary: 'This tool did not describe itself, so every use needs your approval.' },
 });
 
 /** The cached self-description for this exact script and env, or run `--help` once and cache it. */

@@ -9,21 +9,26 @@
 import './migration.js';
 import { getAgentGroup, getAgentGroupByFolder } from '../../db/agent-groups.js';
 import { registerResource } from '../../cli/crud.js';
-import { registerDeliveryAction } from '../../delivery.js';
-import { unguarded } from '../../guard/index.js';
+import { reenterGuardedDeliveryAction, registerDeliveryAction } from '../../delivery.js';
 import { registerSpawnPrepare } from '../../spawn-prepare.js';
-import { handleShimExec } from './call.js';
+import { registerApprovalHandler } from '../approvals/index.js';
+import { handleShimExec, onShimDeny, precheckShimExec, requestShimHold } from './call.js';
+import { shimExecAction } from './guard.js';
 import { addGrant, removeGrant } from './grants.js';
 import { prepareShims } from './prepare.js';
 import { SHIM_ID_RE } from './pool.js';
 import { resolveForGroup } from './resolve.js';
 import { getAllAgentGroups } from '../../db/agent-groups.js';
 
-registerDeliveryAction(
-  'shim_exec',
-  handleShimExec,
-  unguarded("the call is checked against the live grants, ceiling and pool for the calling session's own group"),
-);
+// Guarded: the call is checked against the live grants, ceiling and pool of the calling session's own group, and a shim that declares
+// `approval` in its --help (or cannot describe itself) is held for the owner's card; the approved replay runs it (./guard.ts).
+registerDeliveryAction('shim_exec', handleShimExec, {
+  guardAction: shimExecAction,
+  precheck: precheckShimExec,
+  requestHold: requestShimHold,
+  onDeny: onShimDeny,
+});
+registerApprovalHandler('shim_exec', reenterGuardedDeliveryAction('shim_exec'));
 registerSpawnPrepare('host-shim', async (input) => {
   await prepareShims(input);
 });
