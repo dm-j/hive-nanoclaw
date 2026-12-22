@@ -133,6 +133,8 @@ export async function createScheduledTask(
   agentGroupId: string,
   task: PreparedScheduledTask,
   options?: { status?: 'pending' | 'paused'; originSessionId?: string | null; isolated?: boolean },
+  /** The chat and thread it was asked from: its replies to that chat go back into that thread. */
+  origin?: { threadId?: string | null; messagingGroupId?: string | null },
 ): Promise<{ session: { id: string; agent_group_id: string }; row: ScheduledTaskRow }> {
   const id = makeTaskId(task.name);
   const { session } = await resolveTaskSession(agentGroupId, id);
@@ -149,6 +151,8 @@ export async function createScheduledTask(
         originSessionId: options?.originSessionId ?? null,
         // Hive: true = always run in the task's own session, never in the conversation it was created in.
         ...(options?.isolated ? { isolated: true } : {}),
+        ...(origin?.threadId ? { originThreadId: origin.threadId } : {}),
+        ...(origin?.messagingGroupId ? { originMessagingGroupId: origin.messagingGroupId } : {}),
       }),
       status: options?.status ?? 'pending',
     });

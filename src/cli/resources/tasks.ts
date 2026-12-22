@@ -153,10 +153,16 @@ async function createTask(args: Record<string, unknown>, ctx: CallerContext) {
     dangerouslyOverrideRecurrenceLimit: bool(args.dangerously_override_recurrence_limit),
     timezone: await resolveGroupTimezone(group),
   });
-  const { session, row } = await createScheduledTask(group, prepared, {
-    originSessionId: ctx.caller === 'agent' ? ctx.sessionId : null,
-    isolated: bool(args.isolated),
-  });
+  const { session, row } = await createScheduledTask(
+    group,
+    prepared,
+    // Hive: isolated = always run in the task's own session.
+    { originSessionId: ctx.caller === 'agent' ? ctx.sessionId : null, isolated: bool(args.isolated) },
+    // Its replies to this chat go back into the thread it was asked in, unless asked for at the top level.
+    ctx.caller === 'agent'
+      ? { threadId: bool(args.top_level) ? null : ctx.threadId, messagingGroupId: ctx.messagingGroupId || null }
+      : undefined,
+  );
   return toOutput(session, row);
 }
 
@@ -529,6 +535,11 @@ registerResource({
           type: 'boolean',
           description:
             'Run the task in its own empty session instead of in the conversation it was created in (the default for a task you create in a chat, unless it has a --script). Use it for background work that should not enter the conversation.',
+        },
+        {
+          name: 'top_level',
+          type: 'boolean',
+          description: 'Reply at the top level of the chat, not in the thread the task was asked from.',
         },
         {
           name: 'group',
