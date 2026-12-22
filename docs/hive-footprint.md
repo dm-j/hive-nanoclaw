@@ -7,7 +7,7 @@ What the `hive` branch changes relative to upstream, so an upstream merge is a c
 Base of the first Hive release (`hive-v0.1.0`): upstream `main` at `341b9927` (2026-11-18). Upstream release tags exist
 (`v2026.11.0-rc.1` is the newest at the time of writing); prefer merging a tag to merging `main`.
 
-## Modified upstream files (17)
+## Modified upstream files (19)
 
 Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 
@@ -18,6 +18,9 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `src/modules/scheduling/create.ts` | `isolated` option, stored in the task content next to `originSessionId` | same |
 | `container/agent-runner/src/providers/types.ts` | optional `QueryInput.messages`, `AgentQuery.noteMessages` | same |
 | `container/agent-runner/src/db/messages-out.ts` | `onMessageOut(observer)`, called after a row is queued; an observer that throws is ignored | record the agent's replies as turns |
+| `container/agent-runner/src/mcp-tools/core.ts` | optional `subject` parameter on `send_message`, stored in the outbound content through `subject.ts` | the message subject (projected sessions): a 2 to 5 word label the recipient never sees, a cue for transcript search, embedding and the digest |
+| `container/agent-runner/src/destinations.ts` | in a projected session (`projected.json` present) the system prompt addendum asks for `subject="…"` on every block and says the recipient never sees it | same |
+| `container/agent-runner/src/poll-loop.ts` (second change) | the final-text and mid-turn `<message to="…" subject="…">` parsers accept the attribute; `sendToDestination` stores it; the task-log regex skips it | same |
 | `container/agent-runner/src/mcp-tools/server.ts` | `listRegisteredTools()` export | the Pi provider runs registered tools in-process |
 | `container/agent-runner/src/mcp-tools/index.ts` | one import line (shims) | barrel |
 | `container/agent-runner/src/providers/index.ts` | one import line (pi) | barrel |

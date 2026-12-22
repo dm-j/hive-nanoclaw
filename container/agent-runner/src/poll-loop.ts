@@ -32,6 +32,7 @@ import {
 } from './formatter.js';
 import { stripHarnessTagArtifacts } from './harness-tag-strip.js';
 import { isUploadTraceCommand, uploadTrace } from './upload-trace.js';
+import { chatContent } from './subject.js';
 import type { AgentProvider, AgentQuery, ProviderEvent, ProviderExchange } from './providers/types.js';
 import type { ProviderRuntimeContract } from './provider-contracts/registry.js';
 
@@ -942,13 +943,14 @@ export async function deliverMidTurnBlocks(
   // door always treated it.
   const segStartSeq = turnStartSeq === undefined ? 0 : maxOutboundSeq();
   const visible = settled.replace(INTERNAL_SPAN_RE, '');
-  const MESSAGE_RE = /<message\s+to="([^"]+)"\s*>([\s\S]*?)<\/message>/g;
+  const MESSAGE_RE = /<message\s+to="([^"]+)"(?:\s+subject="([^"]*)")?\s*>([\s\S]*?)<\/message>/g;
   let match: RegExpExecArray | null;
   let delivered = 0;
   let replied = 0;
   while ((match = MESSAGE_RE.exec(visible)) !== null) {
     const toName = match[1];
-    const rawBody = match[2];
+    const rawBody = match[3];
+    const subject = match[2];
     const body = stripHarnessTagArtifacts(rawBody.trim());
     const dest = findByName(toName);
     if (!dest) continue;
@@ -975,7 +977,7 @@ export async function deliverMidTurnBlocks(
       log(`Mid-turn <message to="${toName}"> repeats a message the nudged turn already sent — skipped`);
       continue;
     }
-    await sendToDestination(dest, body, routing);
+    await sendToDestination(dest, body, routing, subject);
     delivered++;
     if (answersBatch(dest, routing)) replied++;
     log(`Mid-turn delivery: <message to="${toName}"> (${body.length} chars)`);
@@ -1189,7 +1191,7 @@ export async function dispatchResultText(
   // never reaches the user (the closing stripInternalTags pass removed it from
   // the scratchpad already), so nudge/scratchpad semantics are unchanged.
   text = text.replace(INTERNAL_SPAN_RE, '');
-  const MESSAGE_RE = /<message\s+to="([^"]+)"\s*>([\s\S]*?)<\/message>/g;
+  const MESSAGE_RE = /<message\s+to="([^"]+)"(?:\s+subject="([^"]*)")?\s*>([\s\S]*?)<\/message>/g;
 
   let match: RegExpExecArray | null;
   // Blocks delivered mid-turn count toward this turn's sent total — a final
@@ -1211,7 +1213,8 @@ export async function dispatchResultText(
       scratchpadParts.push(text.slice(lastIndex, match.index));
     }
     const toName = match[1];
-    const body = stripHarnessTagArtifacts(match[2].trim());
+    const body = stripHarnessTagArtifacts(match[3].trim());
+    const subject = match[2];
     lastIndex = MESSAGE_RE.lastIndex;
 
     // One-door delivery in task sessions: only the send_message tool delivers.
@@ -1268,7 +1271,7 @@ export async function dispatchResultText(
       log(`<message to="${toName}"> repeats a message the nudged turn already sent — not sent again`);
       continue;
     }
-    await sendToDestination(dest, body, routing);
+    await sendToDestination(dest, body, routing, subject);
     sent++;
     if (answersBatch(dest, routing)) replied++;
   }
@@ -1340,7 +1343,7 @@ export async function autoAppendTaskLog(text: string): Promise<void> {
   // raw XML — replace each with its inner text, marked undelivered, so the
   // log stays readable prose.
   const prose = text.replace(
-    /<message\s+to="([^"]+)"\s*>([\s\S]*?)<\/message>/g,
+    /<message\s+to="([^"]+)"(?:\s+subject="[^"]*")?\s*>([\s\S]*?)<\/message>/g,
     (_m, to: string, body: string) => `[undelivered → ${to}] ${body.trim()}`,
   );
   const line = stripInternalTags(prose).replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -1353,7 +1356,7 @@ export async function autoAppendTaskLog(text: string): Promise<void> {
   log('Task run log auto-appended from final text');
 }
 
-async function sendToDestination(dest: DestinationEntry, body: string, routing: RoutingContext): Promise<void> {
+async function sendToDestination(dest: DestinationEntry, body: string, routing: RoutingContext, subject?: string): Promise<void> {
   const platformId = dest.type === 'channel' ? dest.platformId! : dest.agentGroupId!;
   const channelType = dest.type === 'channel' ? dest.channelType! : 'agent';
   // Thread per destination: the batch's own thread when the destination is the
@@ -1369,7 +1372,7 @@ async function sendToDestination(dest: DestinationEntry, body: string, routing: 
     platform_id: platformId,
     channel_type: channelType,
     thread_id: destRouting?.threadId ?? null,
-    content: JSON.stringify({ text: body }),
+    content: chatContent(body, subject),
   });
 }
 

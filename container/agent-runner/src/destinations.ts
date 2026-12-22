@@ -12,6 +12,7 @@
  */
 import { getAgentMailbox } from './mailbox/index.js';
 import type { Destination } from './mailbox/types.js';
+import { loadProjectedConfig } from './projected/config.js';
 
 export interface DestinationEntry {
   name: string;
@@ -128,9 +129,16 @@ function buildDestinationsSection(mode: SessionMode): string {
     return lines.join('\n');
   }
 
+  const subjectOn = loadProjectedConfig() !== null;
   lines.push(
     'Wrap each delivered message in a `<message to="name">…</message>` block; include several blocks in one response to address several destinations. `<internal>…</internal>` marks thinking you don\'t want sent.',
   );
+  if (subjectOn) {
+    lines.push('');
+    lines.push(
+      'Add `subject="2–5 word topic"` after `to` on every block (`<message to="name" subject="…">`), or pass `subject` to `send_message`. It is a label the recipient never sees, kept only as a transcript annotation that helps later search and the nightly digest. It is not context for the recipient: write each message so it makes full sense on its own, and put anything they need in the body, never only in the subject (never "Did you receive it?" under the subject "Amazon order").',
+    );
+  }
   lines.push('');
   lines.push(
     'When replying to an incoming message, default to addressing the destination it came `from` (every inbound `<message>` tag carries a `from="name"` attribute). Pick a different destination when the request asks for it (e.g., "tell Laura that…").',
