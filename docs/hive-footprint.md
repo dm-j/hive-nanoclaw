@@ -34,7 +34,7 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `src/channels/index.ts` | one import line (telegram) | barrel; the adapter is dormant without `TELEGRAM_BOT_TOKEN` |
 | `src/providers/index.ts` | one import line (pi) | barrel |
 | `src/gateway-providers/installed.ts` | `import './onecli.js';` | the OneCLI overlay (`add-onecli` payload) |
-| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk`, `undici` (7.30.5, the host-egress module's global dispatcher) and `@chat-adapter/telegram` (4.41.1, with `@chat-adapter/shared` 4.41.1) pinned exactly | the OneCLI overlay; host egress; the Telegram channel |
+| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk`, `@silvia-odwyer/photon-node` (0.3.4, the same pin the Pi SDK uses; the vision shims crop images with it on the host), `undici` (7.30.5, the host-egress module's global dispatcher) and `@chat-adapter/telegram` (4.41.1, with `@chat-adapter/shared` 4.41.1) pinned exactly | the OneCLI overlay; host egress; the Telegram channel |
 
 Barrel files and lockfiles are the usual merge conflicts: keep both sides' lines, then regenerate lockfiles with a frozen
 install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile` in `container/agent-runner`).

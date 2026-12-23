@@ -219,6 +219,17 @@ describe('pi provider', () => {
     }
   });
 
+  test('vision: when the granted shim vision/look_at is present it is the only look tool', async () => {
+    const { visionFromEnv } = await import('../vision/pi-vision.js');
+    const vision = visionFromEnv({ NANOCLAW_VISION_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pi-store-')) });
+    const names = (t: unknown[]) => t.map((x: any) => x.name);
+    expect(names(registeredToolsForPi({ images: true, vision }))).toContain('look_at');
+    registerTools([{ tool: { name: 'vision_look_at', description: 'shim', inputSchema: { type: 'object', properties: {} } }, handler: async () => ({ content: [] }) }]);
+    const after = names(registeredToolsForPi({ images: true, vision }));
+    expect(after).toContain('vision_look_at');
+    expect(after).not.toContain('look_at');
+  });
+
   test('a pushed follow-up becomes a second result in the same query', async () => {
     script.push({ text: 'one' }, { text: 'two' });
     const p = createProvider('pi', { model: 'role/test', env: env() });
