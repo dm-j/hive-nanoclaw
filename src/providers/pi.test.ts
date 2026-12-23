@@ -52,4 +52,17 @@ describe('pi host config', () => {
     const on = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_PI_INPUT: 'text,image' }));
     expect(on.env?.NANOCLAW_PI_INPUT).toBe('text,image');
   });
+
+  it('passes the vision settings only when they are set', async () => {
+    const on = await getProviderContainerConfig('pi')!(
+      ctx({ NANOCLAW_VISION_DIR: '/workspace/agent/images', NANOCLAW_VISION_DETECTOR_URL: 'http://det:9' }),
+    );
+    expect(on.env).toMatchObject({
+      NANOCLAW_VISION_DIR: '/workspace/agent/images',
+      NANOCLAW_VISION_DETECTOR_URL: 'http://det:9',
+    });
+    const off = await getProviderContainerConfig('pi')!(ctx({}));
+    expect(off.env?.NANOCLAW_VISION_DIR).toBeUndefined();
+    expect(off.env?.NANOCLAW_VISION_DETECTOR_URL).toBeUndefined();
+  });
 });
