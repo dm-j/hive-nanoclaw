@@ -34,6 +34,7 @@ import { routerAsk } from '../projected/context.js';
 import { ProjectedSession, type Persisted, type SessionDeps } from '../projected/session.js';
 import { units as unitsOf } from '../projected/units.js';
 import { createInferenceTap } from './debug-tap.js';
+import { acceptToolImage, DEFAULT_IMAGE_LIMITS, imagesFromRows, type PiImage } from './pi-images.js';
 import { nclPiTool } from './pi-ncl.js';
 import { wikiPiTool } from './pi-wiki.js';
 import { loadProjectedConfig as projectedConfigNow } from '../projected/config.js';
@@ -64,17 +65,47 @@ export function piEndpointFromEnv(env: Record<string, string | undefined>): PiEn
   return { baseUrl, api: env.NANOCLAW_PI_API || 'anthropic-messages', apiKey: env.NANOCLAW_PI_API_KEY || 'unused', headers };
 }
 
-/** Result text of an MCP tool call, as Pi wants it. Images and other blocks are named, not passed through. */
-function toPiContent(result: { content?: unknown; isError?: boolean }): { text: string; isError: boolean } {
+/**
+ * Whether the configured model takes images (`NANOCLAW_PI_INPUT` is a comma list, e.g. `text,image`). Off by default: an image sent
+ * to a model that cannot read it is at best wasted and at worst an error, so the operator declares it per deployment. Whether the
+ * router forwards image blocks and the model accepts them is checked by the live test, not assumed.
+ */
+export function piAcceptsImages(env: Record<string, string | undefined>): boolean {
+  return (env.NANOCLAW_PI_INPUT ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .includes('image');
+}
+
+/**
+ * Result of an MCP tool call, as Pi wants it. Image blocks are passed through (validated) when the model takes images; otherwise,
+ * and for any block that fails validation, they are named in the text, so the model knows something was there.
+ */
+export function toPiContent(
+  result: { content?: unknown; isError?: boolean },
+  opts: { images?: boolean } = {},
+): { text: string; images: PiImage[]; isError: boolean } {
   const parts = Array.isArray(result.content) ? result.content : [];
+  const images: PiImage[] = [];
   const text = parts
-    .map((c: { type?: string; text?: string }) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : `[${c?.type ?? 'unknown'} content]`))
+    .map((c: { type?: string; text?: string; data?: unknown; mimeType?: unknown }) => {
+      if (c?.type === 'text' && typeof c.text === 'string') return c.text;
+      if (c?.type === 'image') {
+        if (!opts.images) return '[image content omitted: this model is not configured for images]';
+        if (images.length >= DEFAULT_IMAGE_LIMITS.maxImages) return '[image content omitted: too many images]';
+        const ok = acceptToolImage(c);
+        if (typeof ok === 'string') return `[image content omitted: ${ok}]`;
+        images.push(ok);
+        return '[image]';
+      }
+      return `[${c?.type ?? 'unknown'} content]`;
+    })
     .join('\n');
-  return { text, isError: result.isError === true };
+  return { text, images, isError: result.isError === true };
 }
 
 /** The registered NanoClaw tools as Pi custom tools. The JSON Schema goes to the model unchanged. */
-export function registeredToolsForPi(): unknown[] {
+export function registeredToolsForPi(opts: { images?: boolean } = {}): unknown[] {
   const tools: unknown[] = listRegisteredTools().map((def) => ({
     name: def.tool.name,
     label: def.tool.name,
@@ -83,9 +114,9 @@ export function registeredToolsForPi(): unknown[] {
     parameters: def.tool.inputSchema,
     async execute(_id: string, params: Record<string, unknown>, signal?: AbortSignal) {
       // In-flight tracking (for the host's stuck-container sweep) is each tool's own business, as under MCP.
-      const r = toPiContent(await def.handler(params ?? {}, signal ? { signal } : undefined));
+      const r = toPiContent(await def.handler(params ?? {}, signal ? { signal } : undefined), opts);
       if (r.isError) throw new Error(r.text || 'tool failed');
-      return { content: [{ type: 'text', text: r.text }], details: {} };
+      return { content: [{ type: 'text', text: r.text }, ...r.images], details: {} };
     },
   }));
   // `ncl` is a command-line tool for other providers; Pi has no shell, so it is offered as a tool (see pi-ncl.ts).
@@ -206,6 +237,8 @@ export class PiProvider implements AgentProvider {
         yield { type: 'activity' };
         const endpoint = piEndpointFromEnv(options.env ?? process.env);
         const modelId = options.model;
+        const images = piAcceptsImages(options.env ?? process.env);
+        const workspaceRoot = (options.env ?? process.env).NANOCLAW_WORKSPACE_ROOT || '/workspace';
         if (!modelId) throw new Error('pi provider: no model configured');
         // Claude Code loads the group's composed project document (persona first, then the runtime contract) from its working
         // directory on its own; Pi has no such feature, so the provider puts the same document first in the system prompt.
@@ -215,13 +248,13 @@ export class PiProvider implements AgentProvider {
         const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-agent-'));
         const tap = createInferenceTap((options.env ?? process.env).NANOCLAW_DEBUG_INFERENCE_DIR, `pi:${modelId}`);
         let open: OpenPi | null = null;
-        const toolsUnits = () => unitsOf(JSON.stringify(registeredToolsForPi().map((t: any) => ({ name: t.name, description: t.description, parameters: t.parameters }))));
+        const toolsUnits = () => unitsOf(JSON.stringify(registeredToolsForPi({ images }).map((t: any) => ({ name: t.name, description: t.description, parameters: t.parameters }))));
 
         const openSession = async (): Promise<OpenPi> => {
           fs.writeFileSync(
             path.join(agentDir, 'models.json'),
             JSON.stringify({
-              providers: { [PROVIDER_ID]: { baseUrl: endpoint.baseUrl, api: endpoint.api, apiKey: endpoint.apiKey, models: [{ id: modelId }], headers: endpoint.headers } },
+              providers: { [PROVIDER_ID]: { baseUrl: endpoint.baseUrl, api: endpoint.api, apiKey: endpoint.apiKey, models: [{ id: modelId, ...(images ? { input: ['text', 'image'] } : {}) }], headers: endpoint.headers } },
             }),
           );
           const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, 'auth.json'), modelsPath: path.join(agentDir, 'models.json') });
@@ -245,7 +278,7 @@ export class PiProvider implements AgentProvider {
             resourceLoader: loader,
             noTools: 'builtin',
             // @ts-expect-error: tool definitions are built structurally from the registry
-            customTools: registeredToolsForPi(),
+            customTools: registeredToolsForPi({ images }),
             sessionManager: SessionManager.inMemory(input.cwd),
             // cacheWarming defaults to "idle" in Pi: it sends extra requests to keep a provider's cache warm. We decide
             // when a request is worth sending (projected sessions ask the router first), so Pi must never send its own.
@@ -306,7 +339,11 @@ export class PiProvider implements AgentProvider {
               const cur = open!;
               cur.turn.lastText = '';
               cur.turn.lastError = undefined;
-              const run = cur.session.prompt(prompt).then(
+              // Image attachments on this turn's rows go with the prompt, only for a model declared to take them. They are not kept:
+              // a projected session rebuilds its prompt every turn from text, so an image is seen on the turn it arrives.
+              const sent = images ? imagesFromRows(item.rows, workspaceRoot) : { images: [], dropped: [] };
+              if (sent.dropped.length) log(`images not sent: ${sent.dropped.join(',')}`);
+              const run = cur.session.prompt(prompt, sent.images.length ? { images: sent.images } : undefined).then(
                 () => null,
                 (err: unknown) => err,
               );

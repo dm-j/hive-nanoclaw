@@ -38,4 +38,11 @@ describe('pi host config', () => {
     const other = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_DEBUG_INFERENCE: 'true' }));
     expect(other.env?.NANOCLAW_DEBUG_INFERENCE_DIR).toBeUndefined();
   });
+
+  it('passes the declared model input (images) only when it is set', async () => {
+    const off = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_PI_BASE_URL: 'http://router:3000' }));
+    expect(off.env?.NANOCLAW_PI_INPUT).toBeUndefined();
+    const on = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_PI_INPUT: 'text,image' }));
+    expect(on.env?.NANOCLAW_PI_INPUT).toBe('text,image');
+  });
 });
