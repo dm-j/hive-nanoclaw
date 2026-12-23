@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import { clearContainerToolInFlight, setContainerToolInFlight } from '../db/container-state.js';
 import { findCliResponse, markCompleted } from '../db/messages-in.js';
 import { writeMessageOut } from '../db/messages-out.js';
+import { shimContent } from '../vision/shim-content.js';
+import { storeFromEnv } from '../vision/store.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
@@ -113,7 +115,8 @@ export function shimTool(t: ManifestTool): McpToolDefinition {
         if (d.timedOut) return text(`${t.toolName}: timed out after ${Math.round(t.timeoutMs / 1000)}s`, true);
         if (d.truncated) return text(`${t.toolName}: output too large and was cut off`, true);
         if (d.exitCode !== 0) return text(`${t.toolName}: failed (exit ${d.exitCode})${d.stderr ? `\n${d.stderr.slice(-2000)}` : ''}`, true);
-        return text(d.stdout);
+        // A shim may return pictures from the image store (see vision/shim-content.ts); anything else is text, as before.
+        return { content: shimContent(d.stdout, storeFromEnv(process.env)) };
       } finally {
         try {
           clearContainerToolInFlight();
@@ -126,3 +129,12 @@ export function shimTool(t: ManifestTool): McpToolDefinition {
 }
 
 registerTools(loadManifestTools().map(shimTool));
+
+/** Call a granted shim from inside the container (the agent's own host-side helper, e.g. `vision/detect`). Its text output, or null if it is not granted or it failed. */
+export async function callShim(shimId: string, args: Record<string, unknown>): Promise<string | null> {
+  const t = loadManifestTools().find((x) => x.shimId === shimId);
+  if (!t) return null;
+  const r = (await shimTool(t).handler(args, undefined)) as { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+  if (r.isError) return null;
+  return (r.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n');
+}

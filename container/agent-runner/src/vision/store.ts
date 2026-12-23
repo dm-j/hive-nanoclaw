@@ -31,6 +31,12 @@ export interface Sidecar {
   made: string;
 }
 
+/** The deployment's image store (`NANOCLAW_VISION_DIR`, an absolute path), or null when it is not configured. */
+export function storeFromEnv(env: Record<string, string | undefined>): ImageStore | null {
+  const dir = env.NANOCLAW_VISION_DIR?.trim();
+  return dir && path.isAbsolute(dir) ? new ImageStore(dir) : null;
+}
+
 export function idDepth(id: string): number {
   return id.split('.').length - 1;
 }
@@ -74,7 +80,7 @@ export class ImageStore {
     const ext = EXT[args.mime];
     if (!ext) throw new Error('unsupported image type');
     this.write(this.file(args.id, ext), args.bytes); // the picture first: a sidecar never points at nothing
-    const detections = args.detector ? await args.detector.detect(args.bytes, args.mime, args.dim) : null;
+    const detections = args.detector ? await args.detector.detect(args.bytes, args.mime, args.dim, args.id) : null;
     const sc: Sidecar = {
       image: args.id,
       w: args.dim.w,

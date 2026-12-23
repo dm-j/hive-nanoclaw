@@ -18,7 +18,7 @@ export interface Detection {
 export interface Detector {
   readonly name: string;
   /** null = the detector could not be used (down, slow, nonsense). Never throws. */
-  detect(bytes: Uint8Array, mime: string, dim: Dim): Promise<Detection[] | null>;
+  detect(bytes: Uint8Array, mime: string, dim: Dim, id?: string): Promise<Detection[] | null>;
 }
 
 export const MAX_DETECTIONS = 40;
@@ -90,8 +90,29 @@ export class HttpDetector implements Detector {
   }
 }
 
+/**
+ * A detector that asks the host: the shim `vision/detect` reads the picture from the store by id and calls the detector service from the host
+ * (which can reach the model machine; the agent container cannot). `call` returns the shim's stdout, or null if the shim is not granted or failed.
+ */
+export class ShimDetector implements Detector {
+  readonly name = 'shim';
+  constructor(private readonly call: (args: { image: string }) => Promise<string | null>) {}
+
+  async detect(_bytes: Uint8Array, _mime: string, dim: Dim, id?: string): Promise<Detection[] | null> {
+    if (!id) return null;
+    try {
+      const out = await this.call({ image: id });
+      if (!out || out.length > 256 * 1024) return null;
+      return validateDetections(JSON.parse(out), dim);
+    } catch {
+      return null;
+    }
+  }
+}
+
 /** From the environment: a detector, or null when none is configured (pictures then go in without detections). */
-export function detectorFromEnv(env: Record<string, string | undefined>): Detector | null {
+export function detectorFromEnv(env: Record<string, string | undefined>, viaShim?: ShimDetector['call']): Detector | null {
+  if (env.NANOCLAW_VISION_DETECTOR?.trim() === 'shim') return viaShim ? new ShimDetector(viaShim) : null;
   const url = env.NANOCLAW_VISION_DETECTOR_URL?.trim();
   if (!url) return null;
   const t = Number(env.NANOCLAW_VISION_DETECTOR_TIMEOUT_MS);
