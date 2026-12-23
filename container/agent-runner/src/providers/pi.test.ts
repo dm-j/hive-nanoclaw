@@ -274,7 +274,8 @@ describe('pi provider', () => {
     expect(req.payload).toEqual(seen[0].body); // byte-for-byte what the router received
     expect(JSON.stringify(req.payload)).toContain('secret-prompt-text');
     expect(JSON.stringify(res.message)).toContain('recorded');
-    expect(fs.statSync(path.join(dir, files[0])).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes (it reports 0o666 or 0o444), so the mode is only asserted elsewhere.
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, files[0])).mode & 0o777).toBe(0o600);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
