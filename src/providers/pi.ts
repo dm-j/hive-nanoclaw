@@ -19,7 +19,7 @@ import { registerProviderContainerConfig } from './provider-container-registry.j
  */
 export const DEBUG_INFERENCE_DIR = '/workspace/debug/inference';
 
-const PASSTHROUGH = ['NANOCLAW_PI_BASE_URL', 'NANOCLAW_PI_API', 'NANOCLAW_PI_API_KEY'] as const;
+const PASSTHROUGH = ['NANOCLAW_PI_BASE_URL', 'NANOCLAW_PI_API', 'NANOCLAW_PI_API_KEY', 'NANOCLAW_PI_INPUT'] as const;
 
 registerProviderContainerConfig('pi', (ctx) => {
   const fromFile = readEnvFile([...PASSTHROUGH, 'NANOCLAW_DEBUG_INFERENCE']);
