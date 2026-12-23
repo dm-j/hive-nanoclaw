@@ -129,6 +129,35 @@ describe('pi provider', () => {
     }
   });
 
+  test('images: a large picture is scaled to fit 640 px (or the declared size) before the model sees it', async () => {
+    const zlib = await import('node:zlib');
+    const crc = (b: Buffer) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
+    const chunk = (t: string, d: Buffer) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+    const W = 1600, H = 900;
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+    const raw = Buffer.alloc((W * 3 + 1) * H, 0x80);
+    for (let y = 0; y < H; y++) raw[y * (W * 3 + 1)] = 0;
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-ws-'));
+    fs.mkdirSync(path.join(ws, 'inbox'));
+    fs.writeFileSync(path.join(ws, 'inbox', 'big.png'), png);
+    const rows = [{ content: JSON.stringify({ text: 'look', attachments: [{ localPath: 'inbox/big.png' }] }) }] as any;
+    for (const [maxPx, expected] of [[undefined, 640], ['320', 320]] as const) {
+      seen.length = 0;
+      script.push({ text: 'ok' });
+      const e = { ...env(), NANOCLAW_WORKSPACE_ROOT: ws, NANOCLAW_PI_INPUT: 'text,image', ...(maxPx ? { NANOCLAW_PI_IMAGE_MAX_PX: maxPx } : {}) };
+      await collect(createProvider('pi', { model: 'role/test', env: e }).query({ prompt: 'x', messages: rows, cwd: '/tmp' }), 1);
+      const img = JSON.stringify(seen[0].body.messages).match(/"data":"([A-Za-z0-9+/=]+)"/)![1];
+      const buf = Buffer.from(img, 'base64');
+      const isJpeg = buf[0] === 0xff;
+      let w = 0, h = 0;
+      if (isJpeg) { for (let i = 2; i < buf.length; ) { if (buf[i] !== 0xff) { i++; continue; } const m = buf[i + 1]; if (m >= 0xc0 && m <= 0xc3) { h = buf.readUInt16BE(i + 5); w = buf.readUInt16BE(i + 7); break; } i += 2 + buf.readUInt16BE(i + 2); } }
+      else { w = buf.readUInt32BE(16); h = buf.readUInt32BE(20); }
+      expect(Math.max(w, h)).toBe(expected);
+      expect(Math.round((w / h) * 100)).toBe(Math.round((1600 / 900) * 100)); // aspect ratio kept
+    }
+  });
+
   test('images: a tool result image goes back to the model on the next request (and is only named when images are off)', async () => {
     const { registerTools } = await import('../mcp-tools/server.js');
     registerTools([
