@@ -45,7 +45,14 @@ const reportsHotJournal = (() => {
   }
 })();
 
-afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+afterAll(() => {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (err) {
+    // Windows keeps SQLite files locked after close; the OS temp cleaner gets the directory.
+    if (process.platform !== 'win32' || (err as NodeJS.ErrnoException).code !== 'EBUSY') throw err;
+  }
+});
 
 function sqliteError(code: string): Error {
   return Object.assign(new Error(code), { code });

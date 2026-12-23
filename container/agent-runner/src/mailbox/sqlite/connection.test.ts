@@ -22,9 +22,18 @@ const HOLD_LOCK = `
 
 let dir: string | undefined;
 
+// Windows keeps SQLite files locked after close, so removing the temp dir can fail with EBUSY there; the OS temp cleaner gets it.
+function removeTempDir(target: string): void {
+  try {
+    fs.rmSync(target, { recursive: true, force: true });
+  } catch (err) {
+    if (process.platform !== 'win32' || (err as NodeJS.ErrnoException).code !== 'EBUSY') throw err;
+  }
+}
+
 afterEach(() => {
   closeSessionDb();
-  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  if (dir) removeTempDir(dir);
   dir = undefined;
 });
 

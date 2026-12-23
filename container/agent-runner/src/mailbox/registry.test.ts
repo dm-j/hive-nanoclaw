@@ -98,7 +98,8 @@ describe('agent mailbox context', () => {
     }
   });
 
-  test('treats an unreadable context like a pre-seam host', async () => {
+  // chmod 000 has no effect on Windows, so the file stays readable there.
+  test.skipIf(process.platform === 'win32')('treats an unreadable context like a pre-seam host', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nanoclaw-mailbox-context-'));
     const file = path.join(dir, 'context.json');
     try {
