@@ -1,10 +1,9 @@
 /** Wiring of the image store, detector and `look_at` into the Pi provider. Off unless a store directory is configured. */
-import path from 'node:path';
-
+import { callShim } from '../mcp-tools/shims.js';
 import { detectorFromEnv, type Detector } from './detect.js';
 import { dimensions, MAX_PIXELS } from './image-ops.js';
 import { describeSidecar, LookAt } from './lookat.js';
-import { ImageStore } from './store.js';
+import { storeFromEnv, type ImageStore } from './store.js';
 import type { PiImage } from '../providers/pi-images.js';
 
 export interface Vision {
@@ -14,9 +13,8 @@ export interface Vision {
 
 /** `NANOCLAW_VISION_DIR` names the store. Without it nothing is saved, no detector is called and there is no `look_at`. */
 export function visionFromEnv(env: Record<string, string | undefined>): Vision | null {
-  const dir = env.NANOCLAW_VISION_DIR?.trim();
-  if (!dir || !path.isAbsolute(dir)) return null;
-  return { store: new ImageStore(dir), detector: detectorFromEnv(env) };
+  const store = storeFromEnv(env);
+  return store ? { store, detector: detectorFromEnv(env, (args) => callShim('vision/detect', args)) } : null;
 }
 
 /** Save each picture that arrived, detect objects in it, and say what is there. Never throws: a failure is reported in the text. */

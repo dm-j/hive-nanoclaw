@@ -34,7 +34,7 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `src/channels/index.ts` | one import line (telegram) | barrel; the adapter is dormant without `TELEGRAM_BOT_TOKEN` |
 | `src/providers/index.ts` | one import line (pi) | barrel |
 | `src/gateway-providers/installed.ts` | `import './onecli.js';` | the OneCLI overlay (`add-onecli` payload) |
-| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk`, `undici` (7.30.5, the host-egress module's global dispatcher) and `@chat-adapter/telegram` (4.41.1, with `@chat-adapter/shared` 4.41.1) pinned exactly | the OneCLI overlay; host egress; the Telegram channel |
+| `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk`, `@silvia-odwyer/photon-node` (0.3.4, the same pin the Pi SDK uses; the vision shims crop images with it on the host), `undici` (7.30.5, the host-egress module's global dispatcher) and `@chat-adapter/telegram` (4.41.1, with `@chat-adapter/shared` 4.41.1) pinned exactly | the OneCLI overlay; host egress; the Telegram channel |
 
 Barrel files and lockfiles are the usual merge conflicts: keep both sides' lines, then regenerate lockfiles with a frozen
 install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile` in `container/agent-runner`).
@@ -46,7 +46,7 @@ install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile`
 * `src/providers/pi.ts` (host side of the Pi provider) and its `debug-tap`
 * `src/gateway-providers/onecli*.ts`, `container/skills/onecli-gateway/` (the OneCLI overlay, copied from `add-onecli/payload`)
 * `container/agent-runner/src/projected/` (assembler, briefing client, config, contract text, `task-forward.ts`)
-* `container/agent-runner/src/vision/` (image store, detector client, `look_at`; used by the Pi provider; off unless `NANOCLAW_VISION_DIR` is set), `container/agent-runner/src/providers/pi*.ts`, `debug-tap.ts`, `pi-ncl.ts`, `pi-wiki.ts`, `pi-images.ts` (image attachments and tool-result images for the Pi provider; off unless `NANOCLAW_PI_INPUT` includes `image`)
+* `container/agent-runner/src/vision/` (image store, detector client, `look_at`, shim pictures `shim-content.ts`; used by the Pi provider; off unless `NANOCLAW_VISION_DIR` is set), `container/agent-runner/src/providers/pi*.ts`, `debug-tap.ts`, `pi-ncl.ts`, `pi-wiki.ts`, `pi-images.ts` (image attachments and tool-result images for the Pi provider; off unless `NANOCLAW_PI_INPUT` includes `image`)
 * `container/agent-runner/src/mcp-tools/shims.ts`
 * `docs/hive-footprint.md`, `docs/shims.md`
 

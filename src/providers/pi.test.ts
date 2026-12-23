@@ -55,11 +55,16 @@ describe('pi host config', () => {
 
   it('passes the vision settings only when they are set', async () => {
     const on = await getProviderContainerConfig('pi')!(
-      ctx({ NANOCLAW_VISION_DIR: '/workspace/agent/images', NANOCLAW_VISION_DETECTOR_URL: 'http://det:9' }),
+      ctx({
+        NANOCLAW_VISION_DIR: '/workspace/agent/images',
+        NANOCLAW_VISION_DETECTOR_URL: 'http://det:9',
+        NANOCLAW_VISION_DETECTOR: 'shim',
+      }),
     );
     expect(on.env).toMatchObject({
       NANOCLAW_VISION_DIR: '/workspace/agent/images',
       NANOCLAW_VISION_DETECTOR_URL: 'http://det:9',
+      NANOCLAW_VISION_DETECTOR: 'shim',
     });
     const off = await getProviderContainerConfig('pi')!(ctx({}));
     expect(off.env?.NANOCLAW_VISION_DIR).toBeUndefined();

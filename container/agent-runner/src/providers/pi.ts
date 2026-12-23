@@ -129,7 +129,8 @@ export function registeredToolsForPi(opts: { images?: boolean; vision?: Vision |
   // `ncl` is a command-line tool for other providers; Pi has no shell, so it is offered as a tool (see pi-ncl.ts).
   tools.push(nclPiTool());
   // Zooming into pictures that were shown: only for a model that takes images and a deployment with an image store.
-  if (opts.images && opts.vision) tools.push(lookAtPiTool(opts.vision));
+  // When the granted shim vision/look_at is present it is the one tool (grants, approval, host-side detector); the built-in one yields to it.
+  if (opts.images && opts.vision && !tools.some((t: any) => t.name === 'vision_look_at')) tools.push(lookAtPiTool(opts.vision));
   // Following a briefing's citation to its source: for projected sessions only (the host refuses any other; see pi-wiki.ts).
   if (projectedConfigNow()) tools.push(wikiPiTool());
   return tools;

@@ -102,3 +102,12 @@ Tests: `src/modules/host-shim/host-shim-approval.test.ts` (end to end through th
 `src/spawn-prepare.ts` (`registerSpawnPrepare`) runs registered host-side functions just before a container starts; one line in
 `spawnContainer`. Generic and offered upstream. Everything else is additive: a module, a module migration (`shim_grants`),
 a delivery action (`shim_exec`), a resource (`shims`), and one import line in the container's tool barrel.
+
+## Returning pictures (hive-v0.1.22)
+
+A shim's result is its stdout, text. A shim that wants the model to see pictures prints one JSON object: `{"hive_content":1, "text":"...", "images":[{"image":"img_7f3a2c.mug1"}]}`.
+`images` names pictures in the deployment's image store (`NANOCLAW_VISION_DIR`, the container's view of the store) by id, at most 4; the container turns them into MCP image blocks
+(`container/agent-runner/src/vision/shim-content.ts`). Nothing else is read: no paths, no base64 on stdout, and an id that is not in the store is named in the text. Any other
+stdout is text exactly as before. The shim writes the picture into the store (it is the same directory on the host) and prints its id.
+
+Inside the container, a granted shim can also be called by the provider itself (`callShim(shimId, args)`), as the vision code does for `vision/detect`.
