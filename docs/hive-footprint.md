@@ -7,7 +7,7 @@ What the `hive` branch changes relative to upstream, so an upstream merge is a c
 Base of the first Hive release (`hive-v0.1.0`): upstream `main` at `341b9927` (2026-11-18). Upstream release tags exist
 (`v2026.11.0-rc.1` is the newest at the time of writing); prefer merging a tag to merging `main`.
 
-## Modified upstream files (19)
+## Modified upstream files (20)
 
 Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 
@@ -28,6 +28,7 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `container/agent-runner/package.json`, `container/agent-runner/bun.lock` | `@earendil-works/pi-coding-agent` pinned exactly | Pi provider |
 | `src/container-runner.ts` | `NANOCLAW_CONTAINER_USER` override of the container user (rootless Docker); the spawn-prepare hook call; the persona (`instructions.prepend.md`) mounted read-only over the writable group folder | rootless uid mapping; shim manifest and projected config written before spawn; the agent cannot rewrite its own persona |
 | `src/channels/cli.ts` | approval cards shown as text with a code; `approve <code>` / `reject <code>` answered as `cli:local`; waiting cards replayed on connect | owner approval of shim calls from the terminal and the management page |
+| `src/channels/cli.test.ts` | tests for the approval cards: code, replay on connect, `approve` / `reject` answers | covers the `cli.ts` change above |
 | `src/db/sessions.ts` | `getPendingApprovalsForPlatform` | the CLI channel finds its waiting cards |
 | `src/modules/index.ts` | 6 import lines (host-shim, briefing, projected, task-wake, timezone, host-egress) | barrel |
 | `src/channels/index.ts` | one import line (telegram) | barrel; the adapter is dormant without `TELEGRAM_BOT_TOKEN` |
