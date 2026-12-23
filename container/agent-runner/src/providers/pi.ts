@@ -34,6 +34,7 @@ import { routerAsk } from '../projected/context.js';
 import { ProjectedSession, type Persisted, type SessionDeps } from '../projected/session.js';
 import { units as unitsOf } from '../projected/units.js';
 import { createInferenceTap } from './debug-tap.js';
+import { ingestArrivals, lookAtPiTool, visionFromEnv, type Vision } from '../vision/pi-vision.js';
 import { acceptToolImage, DEFAULT_IMAGE_LIMITS, imagesFromRows, type PiImage } from './pi-images.js';
 import { nclPiTool } from './pi-ncl.js';
 import { wikiPiTool } from './pi-wiki.js';
@@ -111,7 +112,7 @@ export function toPiContent(
 }
 
 /** The registered NanoClaw tools as Pi custom tools. The JSON Schema goes to the model unchanged. */
-export function registeredToolsForPi(opts: { images?: boolean } = {}): unknown[] {
+export function registeredToolsForPi(opts: { images?: boolean; vision?: Vision | null } = {}): unknown[] {
   const tools: unknown[] = listRegisteredTools().map((def) => ({
     name: def.tool.name,
     label: def.tool.name,
@@ -127,6 +128,8 @@ export function registeredToolsForPi(opts: { images?: boolean } = {}): unknown[]
   }));
   // `ncl` is a command-line tool for other providers; Pi has no shell, so it is offered as a tool (see pi-ncl.ts).
   tools.push(nclPiTool());
+  // Zooming into pictures that were shown: only for a model that takes images and a deployment with an image store.
+  if (opts.images && opts.vision) tools.push(lookAtPiTool(opts.vision));
   // Following a briefing's citation to its source: for projected sessions only (the host refuses any other; see pi-wiki.ts).
   if (projectedConfigNow()) tools.push(wikiPiTool());
   return tools;
@@ -245,6 +248,7 @@ export class PiProvider implements AgentProvider {
         const modelId = options.model;
         const images = piAcceptsImages(options.env ?? process.env);
         const maxPx = piImageMaxPx(options.env ?? process.env);
+        const vision = images ? visionFromEnv(options.env ?? process.env) : null;
         const workspaceRoot = (options.env ?? process.env).NANOCLAW_WORKSPACE_ROOT || '/workspace';
         if (!modelId) throw new Error('pi provider: no model configured');
         // Claude Code loads the group's composed project document (persona first, then the runtime contract) from its working
@@ -255,7 +259,7 @@ export class PiProvider implements AgentProvider {
         const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-agent-'));
         const tap = createInferenceTap((options.env ?? process.env).NANOCLAW_DEBUG_INFERENCE_DIR, `pi:${modelId}`);
         let open: OpenPi | null = null;
-        const toolsUnits = () => unitsOf(JSON.stringify(registeredToolsForPi({ images }).map((t: any) => ({ name: t.name, description: t.description, parameters: t.parameters }))));
+        const toolsUnits = () => unitsOf(JSON.stringify(registeredToolsForPi({ images, vision }).map((t: any) => ({ name: t.name, description: t.description, parameters: t.parameters }))));
 
         const openSession = async (): Promise<OpenPi> => {
           fs.writeFileSync(
@@ -285,7 +289,7 @@ export class PiProvider implements AgentProvider {
             resourceLoader: loader,
             noTools: 'builtin',
             // @ts-expect-error: tool definitions are built structurally from the registry
-            customTools: registeredToolsForPi({ images }),
+            customTools: registeredToolsForPi({ images, vision }),
             sessionManager: SessionManager.inMemory(input.cwd),
             // cacheWarming defaults to "idle" in Pi: it sends extra requests to keep a provider's cache warm. We decide
             // when a request is worth sending (projected sessions ask the router first), so Pi must never send its own.
@@ -350,6 +354,11 @@ export class PiProvider implements AgentProvider {
               // a projected session rebuilds its prompt every turn from text, so an image is seen on the turn it arrives.
               const sent = images ? imagesFromRows(item.rows, workspaceRoot) : { images: [], dropped: [] };
               if (sent.dropped.length) log(`images not sent: ${sent.dropped.join(',')}`);
+              // With an image store, each arrival is saved with an id, run through the detector, and described in the prompt for this turn.
+              if (vision && sent.images.length) {
+                const notes = await ingestArrivals(vision, sent.images, 'chat');
+                if (notes.length) prompt = `${prompt}\n\n${notes.join('\n')}`;
+              }
               const run = cur.session.prompt(prompt, sent.images.length ? { images: sent.images } : undefined).then(
                 () => null,
                 (err: unknown) => err,

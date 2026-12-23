@@ -25,6 +25,9 @@ const PASSTHROUGH = [
   'NANOCLAW_PI_API_KEY',
   'NANOCLAW_PI_INPUT',
   'NANOCLAW_PI_IMAGE_MAX_PX',
+  'NANOCLAW_VISION_DIR',
+  'NANOCLAW_VISION_DETECTOR_URL',
+  'NANOCLAW_VISION_DETECTOR_TIMEOUT_MS',
 ] as const;
 
 registerProviderContainerConfig('pi', (ctx) => {

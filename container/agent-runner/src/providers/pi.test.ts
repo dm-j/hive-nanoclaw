@@ -158,6 +158,48 @@ describe('pi provider', () => {
     }
   });
 
+  test('vision: an arriving picture is saved with a sidecar, described in the prompt, and look_at zooms into it', async () => {
+    const { PhotonImage } = (await import('../vision/image-ops.js')).photon();
+    const raw = new Uint8Array(300 * 200 * 4).fill(128);
+    for (let i = 3; i < raw.length; i += 4) raw[i] = 255;
+    const pi = new PhotonImage(raw, 300, 200);
+    const png = Buffer.from(pi.get_bytes());
+    pi.free();
+    const detector = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => res.end(JSON.stringify({ detections: [{ label: 'Dog', conf: 0.9, box: [50, 40, 200, 160] }] })));
+    });
+    await new Promise<void>((r) => detector.listen(0, '127.0.0.1', r));
+    const durl = `http://127.0.0.1:${(detector.address() as { port: number }).port}`;
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-ws-'));
+    fs.mkdirSync(path.join(ws, 'inbox'));
+    fs.writeFileSync(path.join(ws, 'inbox', 'dog.png'), png);
+    const store = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-store-'));
+    const rows = [{ content: JSON.stringify({ text: 'look', attachments: [{ localPath: 'inbox/dog.png' }] }) }] as any;
+    const e = { ...env(), NANOCLAW_WORKSPACE_ROOT: ws, NANOCLAW_PI_INPUT: 'text,image', NANOCLAW_VISION_DIR: store, NANOCLAW_VISION_DETECTOR_URL: durl };
+    seen.length = 0;
+    script.push({ text: 'ok' });
+    await collect(createProvider('pi', { model: 'role/test', env: e }).query({ prompt: '<message>look</message>', messages: rows, cwd: '/tmp' }), 1);
+    detector.close();
+    const body = JSON.stringify(seen[0].body);
+    const id = body.match(/\[image (img_[0-9a-f]{6}): 300x200/)![1];
+    expect(body).toContain('dog1 (dog, 0.9) box 0.167,0.200,0.667,0.800');
+    expect((seen[0].body.tools ?? []).map((t: { name: string }) => t.name)).toContain('look_at');
+    expect(fs.readdirSync(store).sort()).toEqual([`${id}.json`, `${id}.png`]);
+    const { visionFromEnv } = await import('../vision/pi-vision.js');
+    const tool = registeredToolsForPi({ images: true, vision: visionFromEnv({ NANOCLAW_VISION_DIR: store }) }).find((t: any) => t.name === 'look_at') as any;
+    const r = await tool.execute('x', { image: id, box: 'dog1' });
+    expect(r.content[0].text).toContain(`${id}.dog1`);
+    expect(r.content[1].type).toBe('image');
+    await expect(tool.execute('x', { image: id, box: 'cat1' })).rejects.toThrow(/no detection cat1/);
+    // images off, or no store: no look_at, nothing saved
+    seen.length = 0;
+    script.push({ text: 'ok' });
+    await collect(createProvider('pi', { model: 'role/test', env: { ...e, NANOCLAW_VISION_DIR: '' } }).query({ prompt: 'x', messages: rows, cwd: '/tmp' }), 1);
+    expect((seen[0].body.tools ?? []).map((t: { name: string }) => t.name)).not.toContain('look_at');
+    expect(JSON.stringify(seen[0].body)).not.toContain('[image img_');
+  });
+
   test('images: a tool result image goes back to the model on the next request (and is only named when images are off)', async () => {
     const { registerTools } = await import('../mcp-tools/server.js');
     registerTools([
