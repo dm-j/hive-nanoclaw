@@ -70,6 +70,12 @@ export function piEndpointFromEnv(env: Record<string, string | undefined>): PiEn
  * to a model that cannot read it is at best wasted and at worst an error, so the operator declares it per deployment. Whether the
  * router forwards image blocks and the model accepts them is checked by the live test, not assumed.
  */
+/** Longest side, in pixels, images are scaled to fit before the model sees them (`NANOCLAW_PI_IMAGE_MAX_PX`, default 640, 64 to 4096). */
+export function piImageMaxPx(env: Record<string, string | undefined>): number {
+  const n = Number((env.NANOCLAW_PI_IMAGE_MAX_PX ?? '').trim());
+  return Number.isInteger(n) && n >= 64 && n <= 4096 ? n : 640;
+}
+
 export function piAcceptsImages(env: Record<string, string | undefined>): boolean {
   return (env.NANOCLAW_PI_INPUT ?? '')
     .split(',')
@@ -238,6 +244,7 @@ export class PiProvider implements AgentProvider {
         const endpoint = piEndpointFromEnv(options.env ?? process.env);
         const modelId = options.model;
         const images = piAcceptsImages(options.env ?? process.env);
+        const maxPx = piImageMaxPx(options.env ?? process.env);
         const workspaceRoot = (options.env ?? process.env).NANOCLAW_WORKSPACE_ROOT || '/workspace';
         if (!modelId) throw new Error('pi provider: no model configured');
         // Claude Code loads the group's composed project document (persona first, then the runtime contract) from its working
@@ -254,7 +261,7 @@ export class PiProvider implements AgentProvider {
           fs.writeFileSync(
             path.join(agentDir, 'models.json'),
             JSON.stringify({
-              providers: { [PROVIDER_ID]: { baseUrl: endpoint.baseUrl, api: endpoint.api, apiKey: endpoint.apiKey, models: [{ id: modelId, ...(images ? { input: ['text', 'image'] } : {}) }], headers: endpoint.headers } },
+              providers: { [PROVIDER_ID]: { baseUrl: endpoint.baseUrl, api: endpoint.api, apiKey: endpoint.apiKey, models: [{ id: modelId, ...(images ? { input: ['text', 'image'], inputLimits: { images: { resize: { maxWidth: maxPx, maxHeight: maxPx } } } } : {}) }], headers: endpoint.headers } },
             }),
           );
           const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, 'auth.json'), modelsPath: path.join(agentDir, 'models.json') });

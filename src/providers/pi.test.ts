@@ -39,6 +39,13 @@ describe('pi host config', () => {
     expect(other.env?.NANOCLAW_DEBUG_INFERENCE_DIR).toBeUndefined();
   });
 
+  it('passes the image size cap only when it is set', async () => {
+    const r = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_PI_IMAGE_MAX_PX: '512' }));
+    expect(r.env?.NANOCLAW_PI_IMAGE_MAX_PX).toBe('512');
+    const none = await getProviderContainerConfig('pi')!(ctx({}));
+    expect(none.env?.NANOCLAW_PI_IMAGE_MAX_PX).toBeUndefined();
+  });
+
   it('passes the declared model input (images) only when it is set', async () => {
     const off = await getProviderContainerConfig('pi')!(ctx({ NANOCLAW_PI_BASE_URL: 'http://router:3000' }));
     expect(off.env?.NANOCLAW_PI_INPUT).toBeUndefined();
