@@ -1272,22 +1272,29 @@ function clipCodePoints(text: string, max: number): string {
 /**
  * Does messages_out already hold a chat row with this exact destination and
  * body, written in the seq window (afterSeq, uptoSeq]? Used by the mid-turn
- * door's cross-segment echo guard. Content equality is exact: the door writes
- * `JSON.stringify({ text: body })` after the same trim/sanitize pipeline, so
- * a true door-written duplicate always matches; a body differing by even one
- * character is a different message and delivers.
+ * door's cross-segment echo guard. The text match is exact: the door writes
+ * `{ text: body }` after the same trim/sanitize pipeline, so a true
+ * door-written duplicate always matches; a body differing by even one
+ * character is a different message and delivers. The row may also carry a
+ * `subject` (Hive: projected sessions label each message); the subject is not
+ * part of the message, so it is ignored here. Any other field (files, an
+ * edit or reaction `operation`) makes it a different row.
  */
 function wasWrittenInSeqWindow(dest: DestinationEntry, body: string, afterSeq: number, uptoSeq: number): boolean {
   if (uptoSeq <= afterSeq) return false;
   const platformId = dest.type === 'channel' ? dest.platformId! : dest.agentGroupId!;
   const channelType = dest.type === 'channel' ? dest.channelType! : 'agent';
-  const content = JSON.stringify({ text: body });
   // A lookup error reads as "not written": the guard falls through to
   // delivery, and the write surfaces any real DB breakage loudly.
-  return chatRowsInWindow(afterSeq, uptoSeq).some(
-    (message) =>
-      message.platform_id === platformId && message.channel_type === channelType && message.content === content,
-  );
+  return chatRowsInWindow(afterSeq, uptoSeq).some((message) => {
+    if (message.platform_id !== platformId || message.channel_type !== channelType) return false;
+    try {
+      const content = JSON.parse(message.content) as Record<string, unknown>;
+      return content.text === body && Object.keys(content).every((k) => k === 'text' || k === 'subject');
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
