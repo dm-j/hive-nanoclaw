@@ -111,6 +111,43 @@ describe('pi provider', () => {
     for (const builtin of ['bash', 'read', 'edit', 'write']) expect(names).not.toContain(builtin);
   });
 
+  // A real 1x1 PNG: Pi decodes and re-encodes images before sending, so a fake body would be (rightly) dropped.
+  const PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+  const imageBlocks = (body: any) => JSON.stringify(body.messages).match(/"type":"image"/g)?.length ?? 0;
+
+  test('images: an image attachment reaches the model only when the model is declared to take images', async () => {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-ws-'));
+    fs.mkdirSync(path.join(ws, 'inbox'));
+    fs.writeFileSync(path.join(ws, 'inbox', 'desk.png'), PNG_BYTES);
+    const rows = [{ content: JSON.stringify({ text: 'look', attachments: [{ localPath: 'inbox/desk.png' }] }) }] as any;
+    for (const [input, expected] of [[undefined, 0], ['text', 0], ['text,image', 1]] as const) {
+      seen.length = 0;
+      script.push({ text: 'ok' });
+      const e = { ...env(), NANOCLAW_WORKSPACE_ROOT: ws, ...(input ? { NANOCLAW_PI_INPUT: input } : {}) };
+      await collect(createProvider('pi', { model: 'role/test', env: e }).query({ prompt: '<message>look</message>', messages: rows, cwd: '/tmp' }), 1);
+      expect(imageBlocks(seen[0].body)).toBe(expected);
+    }
+  });
+
+  test('images: a tool result image goes back to the model on the next request (and is only named when images are off)', async () => {
+    const { registerTools } = await import('../mcp-tools/server.js');
+    registerTools([
+      {
+        tool: { name: 'pi_test_look', description: 'look', inputSchema: { type: 'object', properties: {} } },
+        handler: async () => ({ content: [{ type: 'text', text: 'a frame' }, { type: 'image', data: PNG_BYTES.toString('base64'), mimeType: 'image/png' }] }),
+      },
+    ]);
+    for (const [input, expected] of [[undefined, 0], ['text,image', 1]] as const) {
+      seen.length = 0;
+      script.push({ tool: 'pi_test_look', input: {} }, { text: 'I see it' });
+      const e = { ...env(), ...(input ? { NANOCLAW_PI_INPUT: input } : {}) };
+      await collect(createProvider('pi', { model: 'role/test', env: e }).query({ prompt: 'look', cwd: '/tmp' }), 1);
+      expect(seen.length).toBe(2);
+      expect(imageBlocks(seen[1].body)).toBe(expected);
+      if (!expected) expect(JSON.stringify(seen[1].body.messages)).toContain('not configured for images');
+    }
+  });
+
   test('a pushed follow-up becomes a second result in the same query', async () => {
     script.push({ text: 'one' }, { text: 'two' });
     const p = createProvider('pi', { model: 'role/test', env: env() });
