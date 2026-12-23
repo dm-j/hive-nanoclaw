@@ -199,7 +199,8 @@ describe('provider exchange archive', () => {
     expect(plan?.content).not.toContain('# Example Conversation');
   });
 
-  it('writes the header through a dangling selected-target symlink', () => {
+  // Creating symlinks needs elevated rights on Windows.
+  it.skipIf(process.platform === 'win32')('writes the header through a dangling selected-target symlink', () => {
     const conversationsDir = makeTmpDir();
     const filename = '2026-06-03-example-thread-123.md';
     const target = path.join(conversationsDir, 'restored.md');

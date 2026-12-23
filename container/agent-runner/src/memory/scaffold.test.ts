@@ -7,7 +7,7 @@ import { ensureMemoryScaffold } from './scaffold.js';
 
 function parseFrontmatter(filePath: string): unknown {
   const content = fs.readFileSync(filePath, 'utf-8');
-  const match = content.match(/^---\n([\s\S]*?)\n---\n/);
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
   if (!match) throw new Error(`Missing YAML frontmatter in ${filePath}`);
   return Bun.YAML.parse(match[1]);
 }

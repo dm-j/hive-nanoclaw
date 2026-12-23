@@ -77,7 +77,8 @@ describe('script-skip ack chain (container leg)', () => {
   });
 });
 
-describe('a timed-out script is reported as a timeout', () => {
+// These run bash scripts and POSIX process groups, which Windows does not have.
+describe.skipIf(process.platform === 'win32')('a timed-out script is reported as a timeout', () => {
   /**
    * execFile kills on timeout, so the callback receives a generic
    * "Command failed" — the same shape a script that exited non-zero produces.
@@ -119,7 +120,7 @@ describe('a timed-out script is reported as a timeout', () => {
   });
 });
 
-describe('a timed-out script takes its children down with it', () => {
+describe.skipIf(process.platform === 'win32')('a timed-out script takes its children down with it', () => {
   let tmp: string;
   beforeEach(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'task-script-'));

@@ -78,7 +78,8 @@ describe('Claude memory SessionStart registration', () => {
     expect(JSON.parse(fs.readFileSync(settingsFile, 'utf-8')).outputStyle).toBe('Learning');
   });
 
-  it('leaves a FIFO settings.json alone instead of blocking on it', () => {
+  // mkfifo and symlinks do not exist (or need elevation) on Windows.
+  it.skipIf(process.platform === 'win32')('leaves a FIFO settings.json alone instead of blocking on it', () => {
     const settingsFile = path.join(configDir, 'settings.json');
     expect(Bun.spawnSync(['mkfifo', settingsFile]).exitCode).toBe(0);
     // In a child with a deadline: a blocking open would hang this process,
@@ -103,7 +104,7 @@ describe('Claude memory SessionStart registration', () => {
     expect(fs.lstatSync(settingsFile).isFIFO()).toBe(true);
   });
 
-  it('leaves a symlinked settings.json and its target alone', () => {
+  it.skipIf(process.platform === 'win32')('leaves a symlinked settings.json and its target alone', () => {
     const target = path.join(configDir, 'elsewhere.json');
     fs.writeFileSync(target, '{"keep":true}');
     const settingsFile = path.join(configDir, 'settings.json');
