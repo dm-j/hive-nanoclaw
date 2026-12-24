@@ -353,13 +353,14 @@ export class PiProvider implements AgentProvider {
               cur.turn.lastText = '';
               cur.turn.lastError = undefined;
               // Image attachments on this turn's rows go with the prompt, only for a model declared to take them. They are not kept:
-              // a projected session rebuilds its prompt every turn from text, so an image is seen on the turn it arrives.
+              // a projected session rebuilds its prompt every turn from text, so the pixels are seen on the turn they arrive (the id stays, below).
               const sent = images ? imagesFromRows(item.rows, workspaceRoot) : { images: [], dropped: [] };
               if (sent.dropped.length) log(`images not sent: ${sent.dropped.join(',')}`);
               // With an image store, each arrival is saved with an id, run through the detector, and described in the prompt for this turn.
               if (vision && sent.images.length) {
-                const notes = await ingestArrivals(vision, sent.images, 'chat');
+                const { notes, recall } = await ingestArrivals(vision, sent.images, 'chat');
                 if (notes.length) prompt = `${prompt}\n\n${notes.join('\n')}`;
+                projected?.annotate(recall.join('\n'));
               }
               const run = cur.session.prompt(prompt, sent.images.length ? { images: sent.images } : undefined).then(
                 () => null,

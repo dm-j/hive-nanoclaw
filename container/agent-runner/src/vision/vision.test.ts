@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { cleanLabel, HttpDetector, validateDetections, type Detection, type Detector } from './detect.js';
 import { cropToJpeg, dimensions, padBox, photon } from './image-ops.js';
-import { DEFAULT_LOOK_LIMITS, describeSidecar, LookAt, parseBox } from './lookat.js';
+import { DEFAULT_LOOK_LIMITS, describeSidecar, LookAt, parseBox, recallSidecar } from './lookat.js';
 import { ID_PATTERN, ImageStore } from './store.js';
 
 /** A PNG W x H, grey, with a red square at [rx0,ry0,rx1,ry1) and a blue one at [bx0,by0,bx1,by1). */
@@ -128,6 +128,27 @@ describe('detections from the detector are validated', () => {
     let url = '';
     await d(((async (u: string) => { url = u; return new Response('{}'); }) as unknown) as typeof fetch).detect(new Uint8Array(1), 'image/png', dim);
     expect(url).toBe('http://det:9/detect');
+  });
+});
+
+describe('what stays in the history', () => {
+  const sc = { image: 'img_a1b2c3', w: 800, h: 600, mime: 'image/png', parent: null, crop_box: null, source: 'chat', detector: 'x', made: '' };
+
+  test('the id and the object ids, on one line, short', () => {
+    const line = recallSidecar({ ...sc, detections: [{ id: 'mug1', label: 'mug', conf: 0.9, box: [1, 2, 3, 4] }, { id: 'alex1', label: 'alex', conf: 0.8, box: [5, 6, 7, 8] }] });
+    expect(line).toContain('img_a1b2c3');
+    expect(line).toContain('mug1, alex1');
+    expect(line).toContain('look_at');
+    expect(line).not.toContain('\n');
+    expect(line).not.toContain('0.9');
+  });
+
+  test('without detections the id is still kept', () => {
+    for (const detections of [null, []]) {
+      const line = recallSidecar({ ...sc, detections });
+      expect(line).toContain('img_a1b2c3');
+      expect(line).not.toContain('Objects');
+    }
   });
 });
 

@@ -60,6 +60,7 @@ export function turnFromRow(row: MessageInRow): Turn | null {
 
 export class ProjectedSession {
   private pending: Turn[] = [];
+  private lastPrepared: string | null = null;
 
   constructor(
     private readonly cfg: { settings: ProjectedSettings; timezone: string; homeTimezone?: string; assistantName: string },
@@ -78,6 +79,18 @@ export class ProjectedSession {
     const p = this.deps.load() ?? { turns: [], briefings: [], tail: EMPTY_STATE };
     if (p.turns.some((t) => t.id === turn.id)) return;
     p.turns = [...p.turns, { ...turn, text: clip(turn.text) }].sort(byTime).slice(-SAFETY_CAP);
+    this.deps.save(p);
+  }
+
+  /**
+   * Add text to the newest turn of the context just prepared: something learnt after `prepare` that later turns must still know, such as
+   * the ids of pictures that came with the message. The prompt already built is unaffected.
+   */
+  annotate(text: string): void {
+    const p = this.deps.load();
+    const turn = p?.turns.find((t) => t.id === this.lastPrepared);
+    if (!p || !turn || !text) return;
+    turn.text = clip(`${turn.text}\n${text}`);
     this.deps.save(p);
   }
 
@@ -118,6 +131,7 @@ export class ProjectedSession {
       fallbackTtlMs: s.ttlMs,
     });
 
+    this.lastPrepared = pending.at(-1)?.id ?? null;
     this.deps.save({
       turns: [...stored.turns, ...pending].sort(byTime).slice(-SAFETY_CAP),
       briefings: newBriefing ? [...stored.briefings, newBriefing].slice(-BRIEFING_STORE_CAP) : stored.briefings,

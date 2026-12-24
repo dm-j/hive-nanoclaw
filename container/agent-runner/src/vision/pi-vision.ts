@@ -2,7 +2,7 @@
 import { callShim } from '../mcp-tools/shims.js';
 import { detectorFromEnv, type Detector } from './detect.js';
 import { dimensions, MAX_PIXELS } from './image-ops.js';
-import { describeSidecar, LookAt } from './lookat.js';
+import { describeSidecar, LookAt, recallSidecar } from './lookat.js';
 import { storeFromEnv, type ImageStore } from './store.js';
 import type { PiImage } from '../providers/pi-images.js';
 
@@ -17,9 +17,13 @@ export function visionFromEnv(env: Record<string, string | undefined>): Vision |
   return store ? { store, detector: detectorFromEnv(env, (args) => callShim('vision/detect', args)) } : null;
 }
 
-/** Save each picture that arrived, detect objects in it, and say what is there. Never throws: a failure is reported in the text. */
-export async function ingestArrivals(v: Vision, images: PiImage[], source: string): Promise<string[]> {
+/**
+ * Save each picture that arrived, detect objects in it, and say what is there: `notes` for this turn's prompt, `recall` (one short line per
+ * saved picture) for the history. Never throws: a failure is reported in the text.
+ */
+export async function ingestArrivals(v: Vision, images: PiImage[], source: string): Promise<{ notes: string[]; recall: string[] }> {
   const notes: string[] = [];
+  const recall: string[] = [];
   for (const img of images) {
     try {
       const bytes = Buffer.from(img.data, 'base64');
@@ -30,11 +34,12 @@ export async function ingestArrivals(v: Vision, images: PiImage[], source: strin
       }
       const sc = await v.store.put({ id: v.store.newId(), bytes, mime: img.mimeType, dim, parent: null, cropBox: null, source, detector: v.detector });
       notes.push(describeSidecar(sc));
+      recall.push(recallSidecar(sc));
     } catch {
       notes.push('[a picture arrived but could not be saved]');
     }
   }
-  return notes;
+  return { notes, recall };
 }
 
 /** The `look_at` tool in the shape Pi wants. Tool text and schema are fixed: the tool list is part of the prompt prefix. */

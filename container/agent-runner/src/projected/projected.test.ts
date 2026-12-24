@@ -421,6 +421,23 @@ describe('ProjectedSession', () => {
     expect(r.decision.briefingsShown).toBe(1); // the stored one still shows
   });
 
+  test('what is learnt after the context was built is kept on that turn and shown on later ones', async () => {
+    const { ProjectedSession } = await import('./session.js');
+    const m = mk(['B1', 'B2']);
+    const s = new ProjectedSession({ settings, timezone: 'UTC', assistantName: 'Lumen' }, m.deps);
+    s.annotate('[too early]'); // nothing prepared yet: nothing happens
+    s.noteInbound([row('m1', '2026-11-18T10:00:30Z', 'look at this')]);
+    const first = await s.prepare({ systemUnits: 100, toolsUnits: 50 });
+    s.annotate('[picture img_a1b2c3 (8x8) came with this message.]');
+    expect(first.text).not.toContain('img_a1b2c3'); // the arrival turn gets the full note from the provider instead
+    s.noteOutbound({ id: 'o1', ts: '2026-11-18T10:01:30Z', sender: 'Lumen → David', text: 'nice' });
+    s.noteInbound([row('m2', '2026-11-18T10:05:00Z', 'zoom in on the mug')]);
+    const r = await s.prepare({ systemUnits: 100, toolsUnits: 50 });
+    expect(r.text).toContain('img_a1b2c3');
+    expect(m.store().turns.find((t: any) => t.id === 'm1').text).toContain('look at this');
+    expect(m.store().turns.find((t: any) => t.id === 'm2').text).not.toContain('img_a1b2c3');
+  });
+
   test('a prompt with no rows (a retry nudge) becomes a System turn; echo rows are not turns', async () => {
     const { ProjectedSession, turnFromRow } = await import('./session.js');
     const m = mk([null]);

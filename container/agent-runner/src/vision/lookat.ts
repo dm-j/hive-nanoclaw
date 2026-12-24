@@ -111,6 +111,15 @@ export class LookAt {
   }
 }
 
+/**
+ * What stays in the conversation history about a picture. A projected session rebuilds its prompt from text each turn, so without this the
+ * id is gone on the next turn and the picture cannot be looked at again. Ids only: `look_at` takes them, and the boxes are in the store.
+ */
+export function recallSidecar(sc: Sidecar): string {
+  const found = sc.detections?.length ? ` Objects in it: ${sc.detections.map((d) => d.id).join(', ')}.` : '';
+  return `[picture ${sc.image} (${sc.w}x${sc.h}) came with this message.${found} It is saved: look_at with this id shows it again, and with one of the object ids zooms to it.]`;
+}
+
 /** The text Lumen reads about an image: its id, size and what was found, boxes as fractions of the image. */
 export function describeSidecar(sc: Sidecar): string {
   const head = `[image ${sc.image}: ${sc.w}x${sc.h}${sc.parent ? `, a zoom into ${sc.parent}` : ''}`;
