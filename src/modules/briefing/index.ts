@@ -4,6 +4,7 @@
  */
 import { registerDeliveryAction } from '../../delivery.js';
 import { unguarded } from '../../guard/index.js';
+import { handleVaultAsk } from './ask.js';
 import { handleBriefRequest } from './call.js';
 import { handleWikiRead } from './read.js';
 
@@ -18,4 +19,9 @@ registerDeliveryAction(
   unguarded(
     'read-only: a deterministic read of one vault path through the Seeker; projected groups only, rate limited, nothing generated',
   ),
+);
+registerDeliveryAction(
+  'vault_ask',
+  handleVaultAsk,
+  unguarded('read-only: a cited answer from the vault through the Seeker; projected groups only, rate limited'),
 );

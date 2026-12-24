@@ -37,6 +37,7 @@ import { createInferenceTap } from './debug-tap.js';
 import { ingestArrivals, lookAtPiTool, visionFromEnv, type Vision } from '../vision/pi-vision.js';
 import { acceptToolImage, DEFAULT_IMAGE_LIMITS, imagesFromRows, type PiImage } from './pi-images.js';
 import { nclPiTool } from './pi-ncl.js';
+import { askPiTool } from './pi-ask.js';
 import { wikiPiTool } from './pi-wiki.js';
 import { loadProjectedConfig as projectedConfigNow } from '../projected/config.js';
 import type { MemorySessionHookRegistration } from '../memory/session-hook.js';
@@ -132,7 +133,7 @@ export function registeredToolsForPi(opts: { images?: boolean; vision?: Vision |
   // When the granted shim vision/look_at is present it is the one tool (grants, approval, host-side detector); the built-in one yields to it.
   if (opts.images && opts.vision && !tools.some((t: any) => t.name === 'vision_look_at')) tools.push(lookAtPiTool(opts.vision));
   // Following a briefing's citation to its source: for projected sessions only (the host refuses any other; see pi-wiki.ts).
-  if (projectedConfigNow()) tools.push(wikiPiTool());
+  if (projectedConfigNow()) tools.push(wikiPiTool(), askPiTool());
   return tools;
 }
 
