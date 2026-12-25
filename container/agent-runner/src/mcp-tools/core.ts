@@ -9,20 +9,15 @@
 import fs from 'fs';
 import path from 'path';
 
-import { findByName, getAllDestinations } from '../destinations.js';
 import { getMessageIdBySeq, getRoutingBySeq, writeMessageOut } from '../db/messages-out.js';
-import { getCurrentInReplyTo, getCurrentReplyRoute } from '../db/session-state.js';
-import { resolveDestinationThread } from '../db/session-routing.js';
+import { getCurrentInReplyTo } from '../db/session-state.js';
 import { chatContent } from '../subject.js';
+import { destinationList, generateId, resolveRouting, stageAndSend } from './outbound.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
 function log(msg: string): void {
   console.error(`[mcp-tools] ${msg}`);
-}
-
-function generateId(): string {
-  return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function ok(text: string) {
@@ -33,36 +28,6 @@ function err(text: string) {
   return { content: [{ type: 'text' as const, text: `Error: ${text}` }], isError: true };
 }
 
-function destinationList(): string {
-  const all = getAllDestinations();
-  if (all.length === 0) return '(none)';
-  return all.map((d) => d.name).join(', ');
-}
-
-/**
- * Resolve a destination name to routing fields.
- *
- * A channel destination is threaded like the poll loop's explicit deliveries:
- * the thread of the message being answered (the published reply stamp) when it
- * came from that channel, else that channel's latest inbound thread. An agent
- * destination never carries a thread.
- */
-function resolveRouting(
-  to: string,
-): { channel_type: string; platform_id: string; thread_id: string | null; resolvedName: string } | { error: string } {
-  const dest = findByName(to);
-  if (!dest) return { error: `Unknown destination "${to}". Known: ${destinationList()}` };
-  if (dest.type === 'channel') {
-    return {
-      channel_type: dest.channelType!,
-      platform_id: dest.platformId!,
-      thread_id:
-        resolveDestinationThread(dest.channelType!, dest.platformId!, getCurrentReplyRoute())?.threadId ?? null,
-      resolvedName: to,
-    };
-  }
-  return { channel_type: 'agent', platform_id: dest.agentGroupId!, thread_id: null, resolvedName: to };
-}
 
 export const sendMessage: McpToolDefinition = {
   tool: {
@@ -137,22 +102,8 @@ export const sendFile: McpToolDefinition = {
     const resolvedPath = path.isAbsolute(filePath) ? filePath : path.resolve('/workspace/agent', filePath);
     if (!fs.existsSync(resolvedPath)) return err(`File not found: ${filePath}`);
 
-    const id = generateId();
     const filename = (args.filename as string) || path.basename(resolvedPath);
-
-    const outboxDir = path.join('/workspace/outbox', id);
-    fs.mkdirSync(outboxDir, { recursive: true });
-    fs.copyFileSync(resolvedPath, path.join(outboxDir, filename));
-
-    await writeMessageOut({
-      id,
-      in_reply_to: getCurrentInReplyTo(),
-      kind: 'chat',
-      platform_id: routing.platform_id,
-      channel_type: routing.channel_type,
-      thread_id: routing.thread_id,
-      content: JSON.stringify({ text: (args.text as string) || '', files: [filename] }),
-    });
+    const id = await stageAndSend(routing, filename, (file) => fs.copyFileSync(resolvedPath, file), (args.text as string) || '');
 
     log(`send_file: ${id} → ${routing.resolvedName} (${filename})`);
     return ok(`File sent to ${routing.resolvedName} (id: ${id}, filename: ${filename})`);

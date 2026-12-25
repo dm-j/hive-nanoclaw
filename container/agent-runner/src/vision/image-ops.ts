@@ -13,6 +13,7 @@ type Photon = {
     new (raw: Uint8Array, w: number, h: number): PhotonImg;
   };
   crop(img: PhotonImg, x1: number, y1: number, x2: number, y2: number): PhotonImg;
+  resize(img: PhotonImg, w: number, h: number, filter: number): PhotonImg;
 };
 type PhotonImg = {
   get_width(): number;
@@ -116,6 +117,32 @@ export function cropToJpeg(src: Uint8Array, box: Box, quality = 92): Cropped {
       return { bytes: c.get_bytes_jpeg(quality), mime: 'image/jpeg', w: c.get_width(), h: c.get_height() };
     } finally {
       c.free();
+    }
+  } finally {
+    img.free();
+  }
+}
+
+/** The longest side of a picture sent on: what the model itself is shown. */
+export const SHOWN_SIDE = 640;
+
+const LANCZOS3 = 5; // Photon's SamplingFilter
+
+/** As JPEG, scaled down to fit `side` x `side`. Never enlarged, never padded. */
+export function fitToJpeg(src: Uint8Array, side = SHOWN_SIDE, quality = 90): Cropped {
+  const d = dimensions(src);
+  if (!d || d.w * d.h > MAX_PIXELS) throw new Error('image is not decodable or is too large');
+  const p = photon();
+  const img = p.PhotonImage.new_from_byteslice(src);
+  try {
+    const scale = Math.min(1, side / Math.max(img.get_width(), img.get_height()));
+    const w = Math.max(1, Math.round(img.get_width() * scale));
+    const h = Math.max(1, Math.round(img.get_height() * scale));
+    const out = scale < 1 ? p.resize(img, w, h, LANCZOS3) : img;
+    try {
+      return { bytes: out.get_bytes_jpeg(quality), mime: 'image/jpeg', w, h };
+    } finally {
+      if (out !== img) out.free();
     }
   } finally {
     img.free();

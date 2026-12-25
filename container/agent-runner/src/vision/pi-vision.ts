@@ -1,7 +1,8 @@
 /** Wiring of the image store, detector and `look_at` into the Pi provider. Off unless a store directory is configured. */
+import { sendPictureBytes } from '../mcp-tools/outbound.js';
 import { callShim } from '../mcp-tools/shims.js';
 import { detectorFromEnv, type Detector } from './detect.js';
-import { dimensions, MAX_PIXELS } from './image-ops.js';
+import { dimensions, fitToJpeg, MAX_PIXELS } from './image-ops.js';
 import { describeSidecar, LookAt, recallSidecar } from './lookat.js';
 import { storeFromEnv, type ImageStore } from './store.js';
 import type { PiImage } from '../providers/pi-images.js';
@@ -62,6 +63,34 @@ export function lookAtPiTool(v: Vision): unknown {
       const r = await la.run(params?.image, params?.box);
       if (!r.ok) throw new Error(r.reason);
       return { content: [{ type: 'text', text: describeSidecar(r.sidecar) }, { type: 'image', data: Buffer.from(r.bytes).toString('base64'), mimeType: r.mime }], details: {} };
+    },
+  };
+}
+
+/** The `send_picture` tool: a stored picture, or part of one, to a person, as a photo at the size the model itself is shown. */
+export function sendPicturePiTool(v: Vision, send: typeof sendPictureBytes = sendPictureBytes): unknown {
+  const la = new LookAt(v.store, v.detector);
+  return {
+    name: 'send_picture',
+    label: 'send_picture',
+    description: 'Use when someone should see a picture you have been shown, or one thing or part of it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: 'Destination name.' },
+        image: { type: 'string', description: 'An image id such as img_7f3a2c, or a zoom of one such as img_7f3a2c.mug1.' },
+        box: { type: 'string', description: 'Optional, to send only part: an object id listed for that image (such as glass1), or x0,y0,x1,y1 as fractions between 0 and 1. Leave out to send the whole picture.' },
+        text: { type: 'string', description: 'Optional caption.' },
+      },
+      required: ['to', 'image'],
+    },
+    async execute(_id: string, params: { to?: unknown; image?: unknown; box?: unknown; text?: unknown }) {
+      const r = await la.run(params?.image, params?.box);
+      if (!r.ok) throw new Error(r.reason);
+      const picture = fitToJpeg(r.bytes);
+      const sent = await send(String(params?.to ?? ''), `${r.id}.jpg`, picture.bytes, typeof params?.text === 'string' ? params.text : '');
+      if ('error' in sent) throw new Error(sent.error);
+      return { content: [{ type: 'text', text: `Sent ${r.id} (${picture.w}x${picture.h}) to ${sent.to}.` }], details: {} };
     },
   };
 }

@@ -24,6 +24,7 @@ import type { GatewayApprovalRequest } from '../gateway-providers/gateway-provid
 import { log } from '../log.js';
 import { CardTooLongError } from './ask-question.js';
 import {
+  outboundUploads,
   attachmentBytesToBase64,
   CARD_EDIT_SETTLE_MS,
   CARD_TEXT_BLOCK_LENGTH,
@@ -2936,4 +2937,25 @@ it('shows the Discord decision near the embed limit with an older adapter config
   const message = (editMessage.mock.calls[0] as unknown as [string, string, { fallbackText: string }])[2];
   expect(message.fallbackText).toContain('Approved by Alice');
   expect(message.fallbackText).not.toContain('x'.repeat(3990));
+});
+
+describe('outbound pictures', () => {
+  const file = (filename: string) => ({ data: Buffer.from('x'), filename });
+
+  it('one picture that asks to be seen goes to Telegram as a photo', () => {
+    expect(outboundUploads('telegram', { asPhoto: true }, [file('a.jpg')])).toEqual({
+      attachments: [{ type: 'image', data: Buffer.from('x'), name: 'a.jpg', mimeType: 'image/jpeg' }],
+    });
+  });
+
+  it('everything else stays a file upload', () => {
+    for (const [adapter, content, names] of [
+      ['telegram', {}, ['a.jpg']],
+      ['telegram', { asPhoto: true }, ['a.pdf']],
+      ['telegram', { asPhoto: true }, ['a.jpg', 'b.jpg']],
+      ['slack', { asPhoto: true }, ['a.jpg']],
+    ] as const) {
+      expect(outboundUploads(adapter, content, names.map(file))).toEqual({ files: names.map(file) });
+    }
+  });
 });

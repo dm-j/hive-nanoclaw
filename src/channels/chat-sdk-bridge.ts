@@ -631,6 +631,33 @@ interface SplitProgress {
   firstId?: string;
 }
 
+/**
+ * How outbound files are handed to an adapter. A message that asks to be seen as a picture (`asPhoto`, one image file) goes to Telegram as a
+ * photo attachment; everything else is a file upload, which Telegram shows as a document.
+ */
+export function outboundUploads(
+  adapterName: string,
+  content: { asPhoto?: unknown },
+  files: Array<{ data: Buffer; filename: string }>,
+):
+  | { files: Array<{ data: Buffer; filename: string }> }
+  | { attachments: Array<{ type: 'image'; data: Buffer; name: string; mimeType: string }> } {
+  const ext = files.length === 1 ? /\.(jpe?g|png)$/i.exec(files[0].filename)?.[1].toLowerCase() : undefined;
+  if (adapterName === 'telegram' && content.asPhoto === true && ext) {
+    return {
+      attachments: [
+        {
+          type: 'image',
+          data: files[0].data,
+          name: files[0].filename,
+          mimeType: ext === 'png' ? 'image/png' : 'image/jpeg',
+        },
+      ],
+    };
+  }
+  return { files: files.map((f) => ({ data: f.data, filename: f.filename })) };
+}
+
 /** Errors from a reply that failed after part of it was posted. */
 const partlyPosted = new WeakSet<object>();
 
@@ -1375,7 +1402,9 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
           try {
             const result = await adapter.postMessage(
               tid,
-              attachFiles ? { markdown: chunk, files: fileUploads } : { markdown: chunk },
+              attachFiles
+                ? { markdown: chunk, ...outboundUploads(adapter.name, content, fileUploads) }
+                : { markdown: chunk },
             );
             if (i === 0) firstId = result?.id;
           } catch (err) {
@@ -1392,7 +1421,10 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
           data: f.data,
           filename: f.filename,
         }));
-        const result = await adapter.postMessage(tid, { markdown: '', files: fileUploads });
+        const result = await adapter.postMessage(tid, {
+          markdown: '',
+          ...outboundUploads(adapter.name, content, fileUploads),
+        });
         return result?.id;
       }
     },

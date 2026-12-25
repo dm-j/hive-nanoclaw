@@ -5,7 +5,8 @@ import path from 'node:path';
 import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { cleanLabel, HttpDetector, validateDetections, type Detection, type Detector } from './detect.js';
-import { cropToJpeg, dimensions, padBox, photon } from './image-ops.js';
+import { cropToJpeg, dimensions, fitToJpeg, padBox, photon } from './image-ops.js';
+import { sendPicturePiTool } from './pi-vision.js';
 import { DEFAULT_LOOK_LIMITS, describeSidecar, LookAt, parseBox, recallSidecar } from './lookat.js';
 import { ID_PATTERN, ImageStore } from './store.js';
 
@@ -308,5 +309,41 @@ describe('look_at', () => {
     expect(parseBox('../x')).toBeNull();
     expect(parseBox(5)).toBeNull();
     expect(parseBox('0.1,0.2,0.3')).toBeNull();
+  });
+});
+
+describe('send_picture', () => {
+  type Sent = { to: string; filename: string; bytes: Uint8Array; text: string };
+  const tool = (sent: Sent[], reply: { to: string } | { error: string } = { to: 'David' }) =>
+    sendPicturePiTool({ store, detector: null }, async (to, filename, bytes, text) => {
+      sent.push({ to, filename, bytes, text });
+      return reply;
+    }) as { execute(id: string, p: Record<string, unknown>): Promise<{ content: Array<{ text: string }> }> };
+  const save = (id: string, w: number, h: number) =>
+    store.put({ id, bytes: makePng(w, h, [100, 100, 400, 300]), mime: 'image/png', dim: { w, h }, parent: null, cropBox: null, source: null, detector: null });
+
+  test('a large picture is scaled to fit 640; a small one is not enlarged', () => {
+    expect(fitToJpeg(makePng(1600, 800, [0, 0, 10, 10]))).toMatchObject({ w: 640, h: 320 });
+    expect(fitToJpeg(makePng(200, 100, [0, 0, 10, 10]))).toMatchObject({ w: 200, h: 100 });
+    expect(dimensions(fitToJpeg(makePng(900, 1800, [0, 0, 10, 10])).bytes)).toEqual({ w: 320, h: 640 });
+  });
+
+  test('the whole picture, or part of it, goes at the shown size with the caption', async () => {
+    await save('img_abc123', 1600, 1200);
+    const sent: Sent[] = [];
+    await tool(sent).execute('1', { to: 'David', image: 'img_abc123', text: 'the table' });
+    expect(dimensions(sent[0].bytes)).toEqual({ w: 640, h: 480 });
+    expect(sent[0]).toMatchObject({ to: 'David', filename: 'img_abc123.jpg', text: 'the table' });
+    const r = await tool(sent).execute('2', { to: 'David', image: 'img_abc123', box: '0,0,0.25,0.25' });
+    expect(dimensions(sent[1].bytes)!.w).toBeLessThan(640);
+    expect(r.content[0].text).toContain('to David');
+  });
+
+  test('an unknown picture or destination is an error and sends nothing wrong', async () => {
+    const sent: Sent[] = [];
+    await expect(tool(sent).execute('1', { to: 'David', image: 'img_ffffff' })).rejects.toThrow('no image');
+    expect(sent).toHaveLength(0);
+    await save('img_abc124', 64, 64);
+    await expect(tool(sent, { error: 'Unknown destination' }).execute('2', { to: 'x', image: 'img_abc124' })).rejects.toThrow('Unknown destination');
   });
 });
