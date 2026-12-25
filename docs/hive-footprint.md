@@ -31,7 +31,7 @@ Every edit is additive: with the Hive modules unused, behaviour is unchanged.
 | `src/channels/cli.test.ts` | tests for the approval cards: code, replay on connect, `approve` / `reject` answers | covers the `cli.ts` change above |
 | `src/db/sessions.ts` | `getPendingApprovalsForPlatform` | the CLI channel finds its waiting cards |
 | `src/modules/index.ts` | 6 import lines (host-shim, briefing, projected, task-wake, timezone, host-egress) | barrel |
-| `src/channels/index.ts` | one import line (telegram) | barrel; the adapter is dormant without `TELEGRAM_BOT_TOKEN` |
+| `src/channels/index.ts` | one import line each (telegram, reachy) | barrel; each adapter is dormant without `TELEGRAM_BOT_TOKEN` / `REACHY_BRIDGE_URL` |
 | `src/providers/index.ts` | one import line (pi) | barrel |
 | `src/gateway-providers/installed.ts` | `import './onecli.js';` | the OneCLI overlay (`add-onecli` payload) |
 | `package.json`, `pnpm-lock.yaml` | `@onecli-sh/sdk`, `@silvia-odwyer/photon-node` (0.3.4, the same pin the Pi SDK uses; the vision shims crop images with it on the host), `undici` (7.30.5, the host-egress module's global dispatcher) and `@chat-adapter/telegram` (4.41.1, with `@chat-adapter/shared` 4.41.1) pinned exactly | the OneCLI overlay; host egress; the Telegram channel |
@@ -49,6 +49,8 @@ install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile`
 * `container/agent-runner/src/vision/` (image store, detector client, `look_at`, shim pictures `shim-content.ts`; used by the Pi provider; off unless `NANOCLAW_VISION_DIR` is set), `container/agent-runner/src/providers/pi*.ts`, `debug-tap.ts`, `pi-ncl.ts`, `pi-wiki.ts`, `pi-ask.ts` (`ask_vault`; host side `src/modules/briefing/ask.ts`), `pi-images.ts` (image attachments and tool-result images for the Pi provider; off unless `NANOCLAW_PI_INPUT` includes `image`)
 * `container/agent-runner/src/mcp-tools/shims.ts`
 * `docs/hive-footprint.md`, `docs/shims.md`
+
+* `src/channels/reachy.ts` (the robot as a channel; host dials it) and `container/agent-runner/src/robot/` (`robot_find`, `robot_look`, `robot_stop`; offered only when a `reachy` destination exists).
 
 ## Channel overlays
 

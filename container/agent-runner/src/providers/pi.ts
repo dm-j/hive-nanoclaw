@@ -34,6 +34,7 @@ import { routerAsk } from '../projected/context.js';
 import { ProjectedSession, type Persisted, type SessionDeps } from '../projected/session.js';
 import { units as unitsOf } from '../projected/units.js';
 import { createInferenceTap } from './debug-tap.js';
+import { robotPiTools } from '../robot/pi-robot.js';
 import { ingestArrivals, lookAtPiTool, sendPicturePiTool, visionFromEnv, type Vision } from '../vision/pi-vision.js';
 import { acceptToolImage, DEFAULT_IMAGE_LIMITS, imagesFromRows, type PiImage } from './pi-images.js';
 import { nclPiTool } from './pi-ncl.js';
@@ -133,6 +134,7 @@ export function registeredToolsForPi(opts: { images?: boolean; vision?: Vision |
   // When the granted shim vision/look_at is present it is the one tool (grants, approval, host-side detector); the built-in one yields to it.
   if (opts.images && opts.vision && !tools.some((t: any) => t.name === 'vision_look_at')) tools.push(lookAtPiTool(opts.vision));
   if (opts.vision) tools.push(sendPicturePiTool(opts.vision));
+  tools.push(...robotPiTools()); // none unless a robot is a destination
   // Following a briefing's citation to its source: for projected sessions only (the host refuses any other; see pi-wiki.ts).
   if (projectedConfigNow()) tools.push(wikiPiTool(), askPiTool());
   return tools;
