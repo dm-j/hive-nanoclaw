@@ -136,7 +136,7 @@ export function registeredToolsForPi(opts: { images?: boolean; vision?: Vision |
   if (opts.images && opts.vision && !tools.some((t: any) => t.name === 'vision_look_at')) tools.push(lookAtPiTool(opts.vision));
   if (opts.vision) tools.push(sendPicturePiTool(opts.vision));
   tools.push(...robotPiTools()); // none unless a robot is a destination
-  const seeing = withRobotEyes(tools, opts.images ? opts.vision : null); // the image tool also looks through it
+  const seeing = withRobotEyes(tools, (opts.images && opts.vision) || null); // the image tool also looks through it
   tools.splice(0, tools.length, ...seeing);
   // Following a briefing's citation to its source: for projected sessions only (the host refuses any other; see pi-wiki.ts).
   if (projectedConfigNow()) tools.push(wikiPiTool(), askPiTool());
