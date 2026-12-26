@@ -14,6 +14,8 @@ import { registerChannelAdapter } from './channel-registry.js';
 const PLATFORM_ID = 'robot';
 const MAX_SAY = 1000;
 const MAX_WHAT = 64;
+const MAX_MESSAGE = 64 * 1024;
+const MAX_PICTURE = 2 * 1024 * 1024; // a picture answer, as base64
 const PING_MS = 1000;
 const QUIET_MS = 5000;
 
@@ -41,6 +43,7 @@ export function intentOf(raw: unknown): Record<string, unknown> | null {
   const num = (v: unknown, max: number): v is number =>
     typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
   if (r.t === 'stop') return { t: 'stop' };
+  if (r.t === 'picture') return r.what === undefined ? { t: 'picture' } : what ? { t: 'picture', what } : null;
   if (r.t === 'labels') {
     const words = (v: unknown): string[] | null =>
       v === undefined
@@ -106,12 +109,18 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
   const asked = new Map<string, string>();
   const nextId = (): string => `h${Date.now().toString(36)}-${(counter++).toString(36)}`;
 
-  const tell = (content: string, sender: string): void => {
+  const tell = (content: string, sender: string, attachments?: unknown[]): void => {
     void host?.onInbound(PLATFORM_ID, null, {
       id: `reachy-${nextId()}`,
       kind: 'chat',
       timestamp: new Date().toISOString(),
-      content: { text: content, sender, senderId: 'reachy:room', senderName: sender },
+      content: {
+        text: content,
+        sender,
+        senderId: 'reachy:room',
+        senderName: sender,
+        ...(attachments ? { attachments } : {}),
+      },
     });
   };
 
@@ -122,7 +131,7 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
   };
 
   const receive = (data: unknown): void => {
-    if (typeof data !== 'string' || data.length > 64 * 1024) return;
+    if (typeof data !== 'string' || data.length > MAX_PICTURE) return;
     let m: Record<string, unknown>;
     try {
       m = JSON.parse(data) as Record<string, unknown>;
@@ -130,6 +139,7 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
       return;
     }
     lastHeard = Date.now();
+    if (data.length > MAX_MESSAGE && m.t !== 'picture') return;
     if (m.t === 'welcome') {
       welcomed = true;
       backoff = 1000;
@@ -144,6 +154,19 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
       // Always marked as heard speech, so that nothing said in the room can pass for a result from the robot itself.
       const text = clean(m.text, MAX_SAY).trim();
       if (text) tell(`(heard in the room) ${text}`, m.identity ? clean(m.identity, 40) : 'someone in the room');
+    } else if (m.t === 'picture') {
+      // Only one that was asked for, and only a JPEG: nothing else from the robot becomes a file in the agent's inbox.
+      const id = String(m.id ?? '');
+      if (!asked.delete(id)) return;
+      if (m.result !== 'ok') {
+        tell(`[robot] no picture: ${clean(m.text)}`, 'the robot');
+        return;
+      }
+      const bytes = typeof m.data === 'string' ? Buffer.from(m.data, 'base64') : null;
+      if (!bytes || bytes[0] !== 0xff || bytes[1] !== 0xd8) return;
+      tell(`[robot] picture: ${clean(m.text)}`, 'the robot', [
+        { type: 'image', name: `robot-${id}.jpg`, mimeType: 'image/jpeg', size: bytes.length, data: m.data },
+      ]);
     } else {
       const line = report(m, asked);
       if (line) tell(line, 'the robot');

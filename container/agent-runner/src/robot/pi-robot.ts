@@ -94,6 +94,13 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
       },
     },
     tool(
+      'robot_picture',
+      'Use when you need to see what the robot sees, or to check what something it found really is.',
+      { what: { type: 'string', description: 'Something it has found, to see just that. Leave out for the whole view.' } },
+      [],
+      (p) => (p.what ? { t: 'picture', what: p.what } : { t: 'picture' }),
+    ),
+    tool(
       'robot_labels',
       'Use when the robot cannot find or misnames a kind of thing, or to see which extra words it has been given.',
       {

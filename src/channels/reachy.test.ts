@@ -72,6 +72,18 @@ describe('reachy channel', () => {
     await adapter.teardown();
   });
 
+  it('turns a picture it asked for into an attachment, and ignores any other', async () => {
+    const adapter = await start();
+    const data = Buffer.from([0xff, 0xd8, 0xff, 1]).toString('base64');
+    sockets[0].say({ t: 'picture', id: 'unasked', result: 'ok', text: 'x', data });
+    expect(heard).toEqual([]);
+    await adapter.deliver('robot', null, out({ text: '', robot: { t: 'picture', what: 'cup' } }));
+    const sent = sockets[0].sent.at(-1)!;
+    sockets[0].say({ t: 'picture', id: sent.id, result: 'ok', text: 'cup, ahead of me', data });
+    expect(heard[0].content).toMatchObject({ attachments: [{ type: 'image', mimeType: 'image/jpeg', data }] });
+    await adapter.teardown();
+  });
+
   it('sends a tool request and reports the result', async () => {
     const adapter = await start();
     await adapter.deliver('robot', null, out({ text: '', robot: { t: 'find', what: ' cup ', all: true, extra: 1 } }));
@@ -98,6 +110,8 @@ describe('reachy channel', () => {
       remove: [],
     });
     expect(intentOf({ t: 'labels', add: 'lamp' })).toBeNull();
+    expect(intentOf({ t: 'picture' })).toEqual({ t: 'picture' });
+    expect(intentOf({ t: 'picture', what: 4 })).toBeNull();
     expect(intentOf({ t: 'expression', name: 'curious', x: 1 })).toEqual({ t: 'expression', name: 'curious' });
     for (const bad of [
       { t: 'reset' },
