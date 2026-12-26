@@ -1,3 +1,4 @@
+import { awaitedByTool } from './robot/look.js';
 import { findByName, getAllDestinations, type DestinationEntry } from './destinations.js';
 import {
   getPendingMessages,
@@ -504,7 +505,8 @@ export async function processQuery(
 
     void (async () => {
       try {
-        const pending = getPendingMessages();
+        // A picture a tool is waiting for is that tool's answer, not a new message.
+        const pending = getPendingMessages().filter((m) => !awaitedByTool(m));
 
         // Slash commands need a fresh query: /clear resets the SDK's
         // resume id (fixed at sdkQuery() time); admin/passthrough commands

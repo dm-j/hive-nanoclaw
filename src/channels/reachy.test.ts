@@ -77,10 +77,14 @@ describe('reachy channel', () => {
     const data = Buffer.from([0xff, 0xd8, 0xff, 1]).toString('base64');
     sockets[0].say({ t: 'picture', id: 'unasked', result: 'ok', text: 'x', data });
     expect(heard).toEqual([]);
-    await adapter.deliver('robot', null, out({ text: '', robot: { t: 'picture', what: 'cup' } }));
+    await adapter.deliver('robot', null, out({ text: '', robot: { t: 'picture', what: 'cup', ref: 'look-1' } }));
     const sent = sockets[0].sent.at(-1)!;
     sockets[0].say({ t: 'picture', id: sent.id, result: 'ok', text: 'cup, ahead of me', data });
-    expect(heard[0].content).toMatchObject({ attachments: [{ type: 'image', mimeType: 'image/jpeg', data }] });
+    expect(sent).not.toHaveProperty('ref');
+    expect(heard[0].content).toMatchObject({
+      requestId: 'look-1',
+      attachments: [{ type: 'image', mimeType: 'image/jpeg', data }],
+    });
     await adapter.teardown();
   });
 

@@ -50,7 +50,7 @@ install check (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile`
 * `container/agent-runner/src/mcp-tools/shims.ts`
 * `docs/hive-footprint.md`, `docs/shims.md`
 
-* `src/channels/reachy.ts` (the robot as a channel; host dials it) and `container/agent-runner/src/robot/` (`robot_find`, `robot_face`, `robot_express`, `robot_labels`, `robot_stop`; offered only when a `reachy` destination exists).
+* `src/channels/reachy.ts` (the robot as a channel; host dials it) and `container/agent-runner/src/robot/` (`robot_find`, `robot_express`, `robot_labels`, `robot_stop`; offered only when a `reachy` destination exists). `robot/look.ts` gives the image tool its `robot` ids; it touches `providers/pi.ts` (one wrap) and `poll-loop.ts` (one filter: a picture a tool waits for is not a new message).
 
 ## Channel overlays
 

@@ -113,9 +113,10 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
   let retry: ReturnType<typeof setTimeout> | null = null;
   let counter = 0;
   const asked = new Map<string, string>();
+  const waiting = new Map<string, string>(); // our request id -> the reference a tool is waiting on
   const nextId = (): string => `h${Date.now().toString(36)}-${(counter++).toString(36)}`;
 
-  const tell = (content: string, sender: string, attachments?: unknown[]): void => {
+  const tell = (content: string, sender: string, attachments?: unknown[], requestId?: string): void => {
     void host?.onInbound(PLATFORM_ID, null, {
       id: `reachy-${nextId()}`,
       kind: 'chat',
@@ -126,6 +127,7 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
         senderId: 'reachy:room',
         senderName: sender,
         ...(attachments ? { attachments } : {}),
+        ...(requestId ? { requestId } : {}),
       },
     });
   };
@@ -164,15 +166,22 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
       // Only one that was asked for, and only a JPEG: nothing else from the robot becomes a file in the agent's inbox.
       const id = String(m.id ?? '');
       if (!asked.delete(id)) return;
+      const ref = waiting.get(id);
+      waiting.delete(id);
       if (m.result !== 'ok') {
-        tell(`[robot] no picture: ${clean(m.text)}`, 'the robot');
+        tell(`[robot] no picture: ${clean(m.text)}`, 'the robot', undefined, ref);
         return;
       }
       const bytes = typeof m.data === 'string' ? Buffer.from(m.data, 'base64') : null;
       if (!bytes || bytes[0] !== 0xff || bytes[1] !== 0xd8) return;
-      tell(`[robot] picture: ${clean(m.text)}`, 'the robot', [
-        { type: 'image', name: `robot-${id}.jpg`, mimeType: 'image/jpeg', size: bytes.length, data: m.data },
-      ]);
+      const attachment = {
+        type: 'image',
+        name: `robot-${id}.jpg`,
+        mimeType: 'image/jpeg',
+        size: bytes.length,
+        data: m.data,
+      };
+      tell(`[robot] ${clean(m.text)}`, 'the robot', [attachment], ref);
     } else {
       const line = report(m, asked);
       if (line) tell(line, 'the robot');
@@ -240,14 +249,18 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
       }
       if (content.robot !== undefined) {
         const intent = intentOf(content.robot);
+        const given = (content.robot as { ref?: unknown }).ref;
+        const ref = typeof given === 'string' && /^[\w-]{1,64}$/.test(given) ? given : undefined;
         if (!intent) {
-          tell('[robot] that request was not understood; nothing was done', 'the robot');
+          tell('[robot] that request was not understood; nothing was done', 'the robot', undefined, ref);
           return undefined;
         }
         const id = nextId();
         // Not retried later: a movement asked for now must not happen when the robot reappears.
-        if (!send({ ...intent, id })) tell('[robot] the robot is not connected; nothing was done', 'the robot');
+        if (!send({ ...intent, id }))
+          tell('[robot] the robot is not connected; nothing was done', 'the robot', undefined, ref);
         else {
+          if (ref) waiting.set(id, ref);
           asked.set(id, intent.t === 'expression' ? `express ${String(intent.name)}` : String(intent.t));
           if (asked.size > 100) asked.delete(asked.keys().next().value as string);
         }

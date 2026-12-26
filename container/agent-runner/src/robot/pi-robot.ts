@@ -9,7 +9,7 @@ import { generateId } from '../mcp-tools/outbound.js';
 
 type Intent = Record<string, unknown>;
 
-async function queue(platformId: string, intent: Intent): Promise<void> {
+export async function queue(platformId: string, intent: Intent): Promise<void> {
   await writeMessageOut({
     id: generateId(),
     in_reply_to: getCurrentInReplyTo(),
@@ -21,7 +21,7 @@ async function queue(platformId: string, intent: Intent): Promise<void> {
   });
 }
 
-function robotDestination(): string | null {
+export function robotDestination(): string | null {
   try {
     return getAllDestinations().find((d) => d.type === 'channel' && d.channelType === 'reachy')?.platformId ?? null;
   } catch {
@@ -55,24 +55,6 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
       },
       ['what'],
       (p) => ({ t: 'find', what: p.what, all: p.all === true }),
-    ),
-    tool(
-      'robot_face',
-      'Use when you want to see something with the robot, or have it face someone or somewhere.',
-      {
-        what: {
-          type: 'string',
-          description:
-            'Something or someone it has found. The robot turns there and sends you a picture, saying where the thing is in it, ' +
-            'to zoom into with your picture tools. A person it then keeps facing until you face another; forward stops that. ' +
-            'Leave out what and az for the view now.',
-        },
-        az: { type: 'number', description: 'Instead of what: degrees left of straight ahead (negative: right).' },
-        el: { type: 'number', description: 'With az: degrees up (negative: down).' },
-      },
-      [],
-      (p) =>
-        p.az === undefined ? (p.what ? { t: 'picture', what: p.what } : { t: 'picture' }) : { t: 'picture', az: p.az, el: p.el ?? 0 },
     ),
     {
       ...tool(
