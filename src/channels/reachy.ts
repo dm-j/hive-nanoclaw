@@ -43,7 +43,13 @@ export function intentOf(raw: unknown): Record<string, unknown> | null {
   const num = (v: unknown, max: number): v is number =>
     typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
   if (r.t === 'stop') return { t: 'stop' };
-  if (r.t === 'picture') return r.what === undefined ? { t: 'picture' } : what ? { t: 'picture', what } : null;
+  if (r.t === 'picture') {
+    if (r.az !== undefined)
+      return r.what === undefined && num(r.az, 180) && num(r.el ?? 0, 90)
+        ? { t: 'picture', az: r.az, el: r.el ?? 0 }
+        : null;
+    return r.what === undefined ? { t: 'picture' } : what ? { t: 'picture', what } : null;
+  }
   if (r.t === 'labels') {
     const words = (v: unknown): string[] | null =>
       v === undefined

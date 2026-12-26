@@ -112,6 +112,7 @@ describe('reachy channel', () => {
     expect(intentOf({ t: 'labels', add: 'lamp' })).toBeNull();
     expect(intentOf({ t: 'picture' })).toEqual({ t: 'picture' });
     expect(intentOf({ t: 'picture', what: 4 })).toBeNull();
+    expect(intentOf({ t: 'picture', az: 30 })).toEqual({ t: 'picture', az: 30, el: 0 });
     expect(intentOf({ t: 'expression', name: 'curious', x: 1 })).toEqual({ t: 'expression', name: 'curious' });
     for (const bad of [
       { t: 'reset' },

@@ -58,19 +58,21 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
     ),
     tool(
       'robot_face',
-      'Use when the robot should turn to face something it has seen, or a direction.',
+      'Use when you want to see something with the robot, or have it face someone or somewhere.',
       {
         what: {
           type: 'string',
           description:
-            'Something or someone the robot has seen; the robot then keeps facing a person until it looks at another one. ' +
-            'forward stops that. Give this, or az.',
+            'Something or someone it has found. The robot turns there and sends you a picture, saying where the thing is in it, ' +
+            'to zoom into with your picture tools. A person it then keeps facing until you face another; forward stops that. ' +
+            'Leave out what and az for the view now.',
         },
-        az: { type: 'number', description: 'Degrees left of straight ahead (negative: right).' },
+        az: { type: 'number', description: 'Instead of what: degrees left of straight ahead (negative: right).' },
         el: { type: 'number', description: 'With az: degrees up (negative: down).' },
       },
       [],
-      (p) => (p.az === undefined ? { t: 'point', what: p.what } : { t: 'point', az: p.az, el: p.el ?? 0 }),
+      (p) =>
+        p.az === undefined ? (p.what ? { t: 'picture', what: p.what } : { t: 'picture' }) : { t: 'picture', az: p.az, el: p.el ?? 0 },
     ),
     {
       ...tool(
@@ -93,20 +95,6 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
         return { content: [{ type: 'text', text: 'Sent to the robot.' }], details: {} };
       },
     },
-    tool(
-      'robot_picture',
-      'Use when you need to see what the robot sees, or to check what something it found really is.',
-      {
-        what: {
-          type: 'string',
-          description:
-            'Something it has found: you get the picture it was last seen in and where it is there, to zoom into with your picture tools. ' +
-            'Leave out for the view now.',
-        },
-      },
-      [],
-      (p) => (p.what ? { t: 'picture', what: p.what } : { t: 'picture' }),
-    ),
     tool(
       'robot_labels',
       'Use when the robot cannot find or misnames a kind of thing, or to see which extra words it has been given.',
