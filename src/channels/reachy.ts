@@ -41,6 +41,8 @@ export function intentOf(raw: unknown): Record<string, unknown> | null {
   const num = (v: unknown, max: number): v is number =>
     typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
   if (r.t === 'stop') return { t: 'stop' };
+  if (r.t === 'expression')
+    return typeof r.name === 'string' && /^[a-z0-9_-]{1,40}$/i.test(r.name) ? { t: 'expression', name: r.name } : null;
   if (r.t === 'find') return what ? { t: 'find', what, all: r.all === true } : null;
   if (r.t === 'point') {
     if (what && r.az === undefined) return { t: 'point', what };
@@ -197,7 +199,7 @@ export function createReachyAdapter(url: string, open: (url: string) => Socket):
         // Not retried later: a movement asked for now must not happen when the robot reappears.
         if (!send({ ...intent, id })) tell('[robot] the robot is not connected; nothing was done', 'the robot');
         else {
-          asked.set(id, String(intent.t));
+          asked.set(id, intent.t === 'expression' ? `express ${String(intent.name)}` : String(intent.t));
           if (asked.size > 100) asked.delete(asked.keys().next().value as string);
         }
         return id;

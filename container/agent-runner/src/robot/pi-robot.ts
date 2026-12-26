@@ -64,6 +64,27 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
       [],
       (p) => (p.az === undefined ? { t: 'point', what: p.what } : { t: 'point', az: p.az, el: p.el ?? 0 }),
     ),
+    {
+      ...tool(
+        'robot_express',
+        "Use when you want to show a feeling or a reaction with the robot's body.",
+        {
+          name: {
+            type: 'string',
+            description:
+              'One of: yes, no, curious, surprised, cheerful, confused, thoughtful, sad, proud, grateful, welcoming, laughing, attentive, ' +
+              'understanding, uncertain, success, oops, tired, shy, loving.',
+          },
+        },
+        ['name'],
+        (p) => ({ t: 'expression', name: p.name }),
+      ),
+      // Nothing comes back from an expression unless it cannot be done.
+      async execute(_id: string, params: unknown) {
+        await send(platformId, { t: 'expression', name: (params as { name?: unknown } | null)?.name });
+        return { content: [{ type: 'text', text: 'Sent to the robot.' }], details: {} };
+      },
+    },
     tool('robot_stop', "Use when the robot's movement must stop now. A person has to reset it afterwards.", {}, [], () => ({ t: 'stop' })),
   ];
 }

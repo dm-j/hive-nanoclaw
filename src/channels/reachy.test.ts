@@ -92,6 +92,7 @@ describe('reachy channel', () => {
 
   it('passes on only well-formed requests, and never a reset or a joint', () => {
     expect(intentOf({ t: 'point', az: 30 })).toEqual({ t: 'point', az: 30, el: 0 });
+    expect(intentOf({ t: 'expression', name: 'curious', x: 1 })).toEqual({ t: 'expression', name: 'curious' });
     for (const bad of [
       { t: 'reset' },
       { t: 'set_joint' },
@@ -99,6 +100,8 @@ describe('reachy channel', () => {
       { t: 'find', what: 'x'.repeat(65) },
       { t: 'point', az: 500 },
       { t: 'point', what: 'a', az: 1 },
+      { t: 'expression' },
+      { t: 'expression', name: 'no; rm -rf' },
       null,
     ]) {
       expect(intentOf(bad)).toBeNull();
