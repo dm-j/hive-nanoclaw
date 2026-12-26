@@ -57,7 +57,7 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
       (p) => ({ t: 'find', what: p.what, all: p.all === true }),
     ),
     tool(
-      'robot_look',
+      'robot_face',
       'Use when the robot should turn to face something it has seen, or a direction.',
       {
         what: {
@@ -96,7 +96,14 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
     tool(
       'robot_picture',
       'Use when you need to see what the robot sees, or to check what something it found really is.',
-      { what: { type: 'string', description: 'Something it has found, to see just that. Leave out for the whole view.' } },
+      {
+        what: {
+          type: 'string',
+          description:
+            'Something it has found: you get the picture it was last seen in and where it is there, to zoom into with your picture tools. ' +
+            'Leave out for the view now.',
+        },
+      },
       [],
       (p) => (p.what ? { t: 'picture', what: p.what } : { t: 'picture' }),
     ),
