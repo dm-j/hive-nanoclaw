@@ -47,7 +47,10 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
       'robot_find',
       'Use when you need to know where something or someone is in the room with the robot.',
       {
-        what: { type: 'string', description: "A kind of thing (cup, chair) or a person's name." },
+        what: {
+          type: 'string',
+          description: "A kind of thing (cup, chair), a person's name, or everything to list what there is to see.",
+        },
         all: { type: 'boolean', description: 'True to search the whole room and list every one; otherwise it stops at the first.' },
       },
       ['what'],
@@ -57,7 +60,12 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
       'robot_look',
       'Use when the robot should turn to face something it has seen, or a direction.',
       {
-        what: { type: 'string', description: 'Something or someone the robot has seen. Give this, or az.' },
+        what: {
+          type: 'string',
+          description:
+            'Something or someone the robot has seen; the robot then keeps facing a person until it looks at another one. ' +
+            'forward stops that. Give this, or az.',
+        },
         az: { type: 'number', description: 'Degrees left of straight ahead (negative: right).' },
         el: { type: 'number', description: 'With az: degrees up (negative: down).' },
       },
@@ -85,6 +93,20 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
         return { content: [{ type: 'text', text: 'Sent to the robot.' }], details: {} };
       },
     },
+    tool(
+      'robot_labels',
+      'Use when the robot cannot find or misnames a kind of thing, or to see which extra words it has been given.',
+      {
+        add: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Plain names of things to look for, such as potted plant or bookshelf. Ready in about a minute.',
+        },
+        remove: { type: 'array', items: { type: 'string' }, description: 'Words to drop. Give neither to list them.' },
+      },
+      [],
+      (p) => ({ t: 'labels', add: p.add ?? [], remove: p.remove ?? [] }),
+    ),
     tool('robot_stop', "Use when the robot's movement must stop now. A person has to reset it afterwards.", {}, [], () => ({ t: 'stop' })),
   ];
 }

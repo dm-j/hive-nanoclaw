@@ -92,6 +92,12 @@ describe('reachy channel', () => {
 
   it('passes on only well-formed requests, and never a reset or a joint', () => {
     expect(intentOf({ t: 'point', az: 30 })).toEqual({ t: 'point', az: 30, el: 0 });
+    expect(intentOf({ t: 'labels', add: [' potted plant '] })).toEqual({
+      t: 'labels',
+      add: ['potted plant'],
+      remove: [],
+    });
+    expect(intentOf({ t: 'labels', add: 'lamp' })).toBeNull();
     expect(intentOf({ t: 'expression', name: 'curious', x: 1 })).toEqual({ t: 'expression', name: 'curious' });
     for (const bad of [
       { t: 'reset' },

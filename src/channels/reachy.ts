@@ -41,6 +41,19 @@ export function intentOf(raw: unknown): Record<string, unknown> | null {
   const num = (v: unknown, max: number): v is number =>
     typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
   if (r.t === 'stop') return { t: 'stop' };
+  if (r.t === 'labels') {
+    const words = (v: unknown): string[] | null =>
+      v === undefined
+        ? []
+        : Array.isArray(v) &&
+            v.length <= 10 &&
+            v.every((w) => typeof w === 'string' && w.trim() && w.length <= MAX_WHAT)
+          ? (v as string[]).map((w) => w.trim())
+          : null;
+    const add = words(r.add);
+    const remove = words(r.remove);
+    return add && remove ? { t: 'labels', add, remove } : null;
+  }
   if (r.t === 'expression')
     return typeof r.name === 'string' && /^[a-z0-9_-]{1,40}$/i.test(r.name) ? { t: 'expression', name: r.name } : null;
   if (r.t === 'find') return what ? { t: 'find', what, all: r.all === true } : null;
@@ -65,6 +78,13 @@ export function report(m: Record<string, unknown>, asked: Map<string, string>): 
       return `${clean(match.text)}${match.seen_now === false ? ' (remembered, not seen this time)' : ''}`;
     });
     return `[robot] search for "${clean(m.what, MAX_WHAT)}": ${clean(m.result, 20)}${matches.length ? `. ${matches.join('; ')}` : ''}`;
+  }
+  if (m.t === 'labels_done') {
+    if (m.result !== 'ok') return `[robot] the custom labels were not changed: ${clean(m.error)}`;
+    const labels = (Array.isArray(m.labels) ? m.labels.slice(0, 40) : []).map((x) => clean(x, MAX_WHAT));
+    const state = m.building === true ? ' (new ones can be found in about a minute)' : '';
+    const error = m.error ? `. The last rebuild failed: ${clean(m.error)}` : '';
+    return `[robot] custom labels: ${labels.join(', ') || 'none'}${state}${error}`;
   }
   if (m.t === 'point_done') return `[robot] turning to ${clean(m.text)}: ${clean(m.result, 20)}`;
   if (m.t === 'stopped')
