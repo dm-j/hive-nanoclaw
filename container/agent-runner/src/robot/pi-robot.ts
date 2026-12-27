@@ -91,6 +91,13 @@ export function robotPiTools(send: typeof queue = queue, destination: () => stri
       [],
       (p) => ({ t: 'labels', add: p.add ?? [], remove: p.remove ?? [] }),
     ),
+    tool(
+      'robot_rest',
+      'Use when nobody needs you through the robot for now, or someone asks you to sleep or to stop watching. Looking or searching wakes it.',
+      {},
+      [],
+      () => ({ t: 'rest' }),
+    ),
     tool('robot_stop', "Use when the robot's movement must stop now. A person has to reset it afterwards.", {}, [], () => ({ t: 'stop' })),
   ];
 }

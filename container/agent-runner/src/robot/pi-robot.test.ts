@@ -11,7 +11,7 @@ describe('robot tools', () => {
     const sent: unknown[] = [];
     const tools = robotPiTools(async (to, intent) => void sent.push([to, intent]), () => 'robot') as any[];
     const call = (name: string, params: object) => tools.find((t) => t.name === name).execute('1', params);
-    expect(tools.map((t) => t.name)).toEqual(['robot_find', 'robot_express', 'robot_labels', 'robot_stop']);
+    expect(tools.map((t) => t.name)).toEqual(['robot_find', 'robot_express', 'robot_labels', 'robot_rest', 'robot_stop']);
     const answer = await call('robot_find', { what: 'cup' });
     expect(answer.content[0].text).toContain('later message');
     expect((await call('robot_express', { name: 'curious' })).content[0].text).toBe('Sent to the robot.');

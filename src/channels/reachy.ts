@@ -65,6 +65,7 @@ export function intentOf(raw: unknown): Record<string, unknown> | null {
   }
   if (r.t === 'expression')
     return typeof r.name === 'string' && /^[a-z0-9_-]{1,40}$/i.test(r.name) ? { t: 'expression', name: r.name } : null;
+  if (r.t === 'rest') return { t: 'rest' };
   if (r.t === 'find') return what ? { t: 'find', what, all: r.all === true } : null;
   if (r.t === 'point') {
     if (what && r.az === undefined) return { t: 'point', what };
@@ -96,6 +97,7 @@ export function report(m: Record<string, unknown>, asked: Map<string, string>): 
     return `[robot] custom labels: ${labels.join(', ') || 'none'}${state}${error}`;
   }
   if (m.t === 'point_done') return `[robot] turning to ${clean(m.text)}: ${clean(m.result, 20)}`;
+  if (m.t === 'rest_done') return `[robot] going to rest: ${clean(m.result, 20)}`;
   if (m.t === 'stopped')
     return `[robot] stopped: ${clean(m.reason, 30)}${m.latched ? ' (it stays stopped until a person resets it)' : ''}`;
   if (m.t === 'error') return `[robot] could not ${request || 'do that'}: ${clean(m.code, 30)}`;
